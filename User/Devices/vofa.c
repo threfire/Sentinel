@@ -77,7 +77,7 @@ void VOFA_SendChassisMotorMeasure(uint8_t motor_idx)
 {
     const motor_measure_t *motor;
 
-    if (motor_idx >= VOFA_CHASSIS_MOTOR_COUNT)
+    if (motor_idx >= 4)
     {
         return;
     }
@@ -99,7 +99,7 @@ void VOFA_SendChassisMotorMeasure(uint8_t motor_idx)
 
 void VOFA_SendChassisPowerDebug(uint8_t motor_idx)
 {
-    if (motor_idx >= VOFA_CHASSIS_MOTOR_COUNT)
+    if (motor_idx >= 4)
     {
         return;
     }
@@ -107,7 +107,7 @@ void VOFA_SendChassisPowerDebug(uint8_t motor_idx)
     VOFA_Send6(PowerLimit.set_power,
                PowerLimit.P_origin,
                PowerLimit.K_Reduction,
-               chassis_move.model_3508_out[motor_idx],
+               chassis_move.motor_control.model_3508_out[motor_idx],
                (float)chassis_move.chassis_3508[motor_idx].give_current,
                PowerLimit.P_bus);
 }
@@ -124,18 +124,18 @@ void VOFA_SendChassisPowerCurrentDebug(void)
 
 void VOFA_SendChassisSpeedAccel(void)
 {
-    VOFA_Send6(chassis_move.vx_plan,
-               chassis_move.vy_plan,
-               chassis_move.wz_plan,
-               chassis_move.vx_plan_accel,
-               chassis_move.vy_plan_accel,
-               chassis_move.wz_plan_accel);
+    VOFA_Send6(chassis_move.motion.vx_plan,
+               chassis_move.motion.vy_plan,
+               chassis_move.motion.wz_plan,
+               chassis_move.motion.vx_plan_accel,
+               chassis_move.motion.vy_plan_accel,
+               chassis_move.motion.wz_plan_accel);
 }
 
 void VOFA_SendChassisRealSpeedCurrent(void)
 {
-    VOFA_Send6(chassis_move.vx,
-               chassis_move.vy,
+    VOFA_Send6(chassis_move.feedback.vx,
+               chassis_move.feedback.vy,
                chassis_move.chassis_3508[0].given_current_a,
                chassis_move.chassis_3508[1].given_current_a,
                chassis_move.chassis_3508[2].given_current_a,
@@ -144,19 +144,19 @@ void VOFA_SendChassisRealSpeedCurrent(void)
 
 void VOFA_SendChassisAnglePidDebug(void)
 {
-    const float angle_error = rad_format(chassis_move.chassis_yaw_set -
-                                         chassis_move.chassis_yaw);
+    const float angle_error = rad_format(chassis_move.heading.chassis_yaw_set -
+                                         chassis_move.feedback.chassis_yaw);
 
     /* I0???I1?????I2????????I3????????
      * I4??P?I5??D?I6??wz???I7??wz?I8-I11?205/206/207/208??????A?? */
     VOFA_Send12((float)chassis_move.chassis_mode,
                 angle_error,
-                chassis_move.chassis_yaw_set_vel_filtered,
-                chassis_move.chassis_yaw_rate_filtered,
+                chassis_move.heading.chassis_yaw_set_vel_filtered,
+                chassis_move.feedback.chassis_yaw_rate_filtered,
                 chassis_move.chassis_angle_pid.Pout,
                 chassis_move.chassis_angle_pid.Dout,
-                chassis_move.wz_set,
-                chassis_move.wz,
+                chassis_move.motion.wz_set,
+                chassis_move.feedback.wz,
                 (float)chassis_move.chassis_3508[0].give_current * CHASSIS_CURRENT_CMD_TO_A,
                 (float)chassis_move.chassis_3508[1].give_current * CHASSIS_CURRENT_CMD_TO_A,
                 (float)chassis_move.chassis_3508[2].give_current * CHASSIS_CURRENT_CMD_TO_A,
@@ -168,7 +168,7 @@ void VOFA_SendChassisTranslatePairDebug(void)
     uint8_t motor_a = WHEEL_REAR_205;
     uint8_t motor_b = WHEEL_FRONT_207;
 
-    if (fabsf(chassis_move.vx_plan) > fabsf(chassis_move.vy_plan))
+    if (fabsf(chassis_move.motion.vx_plan) > fabsf(chassis_move.motion.vy_plan))
     {
         motor_a = WHEEL_RIGHT_206;
         motor_b = WHEEL_LEFT_208;
@@ -184,19 +184,19 @@ void VOFA_SendChassisTranslatePairDebug(void)
 
 void VOFA_SendChassisMotionDebug(void)
 {
-    float angle = chassis_move.chassis_yaw;
-    float target_angle = chassis_move.chassis_yaw_set;
+    float angle = chassis_move.feedback.chassis_yaw;
+    float target_angle = chassis_move.heading.chassis_yaw_set;
 
     if (chassis_move.chassis_mode == CHASSIS_VECTOR_FOLLOW_GIMBAL_YAW)
     {
-        angle = chassis_move.chassis_relative_angle;
-        target_angle = chassis_move.chassis_relative_angle_set;
+        angle = chassis_move.feedback.chassis_relative_angle;
+        target_angle = chassis_move.heading.chassis_relative_angle_set;
     }
 
-    VOFA_Send6(chassis_move.vx_plan,
-               chassis_move.vy_plan,
-               chassis_move.body_ff_ax,
-               chassis_move.body_ff_ay,
+    VOFA_Send6(chassis_move.motion.vx_plan,
+               chassis_move.motion.vy_plan,
+               chassis_move.feedforward.body_ff_ax,
+               chassis_move.feedforward.body_ff_ay,
                angle,
                target_angle);
 }

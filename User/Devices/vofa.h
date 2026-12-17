@@ -9,7 +9,6 @@ extern "C" {
 #include "struct_typedef.h"
 
 #define VOFA_CH_COUNT 12U
-#define VOFA_CHASSIS_MOTOR_COUNT 4U
 #define VOFA_ENABLE_CSV_TEXT 0
 
 typedef struct

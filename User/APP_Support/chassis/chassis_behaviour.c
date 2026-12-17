@@ -4,6 +4,7 @@
   * @note       行为层负责把遥控器、键鼠和联动状态转换为底盘控制模式与速度给定。
   */
 #include "chassis_behaviour.h"
+#include "chassis_navigation.h"
 #include "chassis_power_control.h"
 #include "chassis_task.h"
 #include "cmsis_os.h"
@@ -52,15 +53,13 @@ void chassis_behaviour_mode_set(chassis_move_t *chassis_move_mode)
 	switch (gimbal_total_mode_get())
 	{
 	case GIMBAL_TOTAL_FOLLOW:
-		chassis_behaviour_mode = (!gimbal_roll_is_lifted() &&
-		                          !gimbal_roll_motion_is_active()) ?
-		                         CHASSIS_YAW_HOLD : CHASSIS_FOLLOW_GIMBAL_YAW;
+		chassis_behaviour_mode = (!gimbal_roll_is_lifted() && !gimbal_roll_motion_is_active()) ? CHASSIS_YAW_HOLD : CHASSIS_FOLLOW_GIMBAL_YAW;
+		break;
+	case GIMBAL_TOTAL_AUTO_SENTINEL:
+		chassis_behaviour_mode = CHASSIS_NAVIGATION;
 		break;
 	case GIMBAL_TOTAL_SPIN:
 		chassis_behaviour_mode = CHASSIS_SPIN;
-		break;
-	case GIMBAL_TOTAL_AUTO_SENTINEL:
-		chassis_behaviour_mode = CHASSIS_NO_MOVE;
 		break;
 	case GIMBAL_TOTAL_MOTIONLESS:
 	default:
@@ -90,6 +89,14 @@ void chassis_behaviour_mode_set(chassis_move_t *chassis_move_mode)
 	{
 		chassis_move_mode->chassis_mode = CHASSIS_VECTOR_SPIN;	// 模式说明
 	}
+	else if (chassis_behaviour_mode == CHASSIS_TRANSLATE)
+	{
+		chassis_move_mode->chassis_mode = CHASSIS_VECTOR_TRANSLATE;
+	}
+	else if (chassis_behaviour_mode == CHASSIS_NAVIGATION)
+	{
+		chassis_move_mode->chassis_mode = CHASSIS_VECTOR_NAVIGATION;
+	}
 	{
 		static bool pressed_Q = false, last_pressed_Q = false;
 		pressed_Q = (chassis_move_mode->chassis_RC->key.v & KEY_PRESSED_OFFSET_Q);
@@ -111,7 +118,7 @@ void chassis_behaviour_control_set(fp32 *vx_set, fp32 *vy_set, fp32 *wz_set, cha
 
 	if (chassis_behaviour_mode != CHASSIS_SPIN)
 	{
-		chassis_move_rc_to_vector->spin_wave_active = 0U;
+		chassis_move_rc_to_vector->chassis_spin.spin_wave_active = 0U;
 	}
 
 	if (chassis_behaviour_mode == CHASSIS_NO_MOVE)
@@ -129,6 +136,15 @@ void chassis_behaviour_control_set(fp32 *vx_set, fp32 *vy_set, fp32 *wz_set, cha
 	else if(chassis_behaviour_mode == CHASSIS_SPIN)
 	{
 		chassis_spin_control(vx_set, vy_set, wz_set, chassis_move_rc_to_vector);
+	}
+	else if (chassis_behaviour_mode == CHASSIS_TRANSLATE)
+	{
+		chassis_rc_to_control_vector(vx_set, vy_set, chassis_move_rc_to_vector);
+		*wz_set = 0.0f;
+	}
+	else if (chassis_behaviour_mode == CHASSIS_NAVIGATION)
+	{
+		chassis_navigation_control(vx_set, vy_set, wz_set, chassis_move_rc_to_vector);
 	}
 }
 
@@ -194,13 +210,13 @@ static void chassis_spin_control(fp32 *vx_set, fp32 *vy_set, fp32 *wz_set, chass
 	chassis_rc_to_control_vector(vx_set, vy_set, chassis_move_rc_to_vector);
 
 	// 首次进入小陀螺时记录正弦变速起点。
-	if (!chassis_move_rc_to_vector->spin_wave_active)
+	if (!chassis_move_rc_to_vector->chassis_spin.spin_wave_active)
 	{
-		chassis_move_rc_to_vector->spin_start_tick = HAL_GetTick();
-		chassis_move_rc_to_vector->spin_wave_active = 1U;
+		chassis_move_rc_to_vector->chassis_spin.spin_start_tick = HAL_GetTick();
+		chassis_move_rc_to_vector->chassis_spin.spin_wave_active = 1U;
 	}
 
-	elapsed_ms = HAL_GetTick() - chassis_move_rc_to_vector->spin_start_tick;
+	elapsed_ms = HAL_GetTick() - chassis_move_rc_to_vector->chassis_spin.spin_start_tick;
 	phase = 2.0f * PI *
 			((float)(elapsed_ms % CHASSIS_SPIN_PERIOD_MS) / (float)CHASSIS_SPIN_PERIOD_MS);
 	*wz_set = CHASSIS_SPIN_MIN_SPEED +
@@ -230,23 +246,23 @@ void chassis_rc_to_control_vector(fp32 *vx_set, fp32 *vy_set, chassis_move_t *ch
 	if (chassis_move_rc_to_vector->chassis_RC->key.v & CHASSIS_FRONT_KEY)
 	{
 		if (orientation_count[0] < 210){	orientation_count[0]++; }
-		vx_set_channel = chassis_move_rc_to_vector->vx_max_speed * (slope_percentage + (((fp32)orientation_count[0]) / 300.0f));
+		vx_set_channel = chassis_move_rc_to_vector->motion.vx_max_speed * (slope_percentage + (((fp32)orientation_count[0]) / 300.0f));
 	}
 	else if (chassis_move_rc_to_vector->chassis_RC->key.v & CHASSIS_BACK_KEY)
 	{
 		if (orientation_count[1] < 210){	orientation_count[1]++; }
-		vx_set_channel = chassis_move_rc_to_vector->vx_min_speed * (slope_percentage + (((fp32)orientation_count[1]) / 300.0f));
+		vx_set_channel = chassis_move_rc_to_vector->motion.vx_min_speed * (slope_percentage + (((fp32)orientation_count[1]) / 300.0f));
 	}
 
 	if (chassis_move_rc_to_vector->chassis_RC->key.v & CHASSIS_LEFT_KEY)
 	{
 		if (orientation_count[2] < 210){	orientation_count[2]++; }
-		vy_set_channel = chassis_move_rc_to_vector->vy_max_speed * (slope_percentage + (((fp32)orientation_count[2]) / 300.0f));
+		vy_set_channel = chassis_move_rc_to_vector->motion.vy_max_speed * (slope_percentage + (((fp32)orientation_count[2]) / 300.0f));
 	}
 	else if (chassis_move_rc_to_vector->chassis_RC->key.v & CHASSIS_RIGHT_KEY)
 	{
 		if (orientation_count[2] < 210){	orientation_count[3]++; }
-		vy_set_channel = chassis_move_rc_to_vector->vy_min_speed * (slope_percentage + (((fp32)orientation_count[3]) / 300.0f));
+		vy_set_channel = chassis_move_rc_to_vector->motion.vy_min_speed * (slope_percentage + (((fp32)orientation_count[3]) / 300.0f));
 	}
 
 	if (!(chassis_move_rc_to_vector->chassis_RC->key.v & CHASSIS_FRONT_KEY)){ orientation_count[0] = 0; }

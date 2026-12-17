@@ -35,6 +35,8 @@ typedef struct
     uint16_t status;
     uint64_t ts_us;
     const RC_ctrl_t *aim_rc;
+	float yaw_offset;
+	float pitch_offset;
 } auto_aim_t;
 
 typedef struct

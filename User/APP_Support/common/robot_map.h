@@ -8,29 +8,26 @@
 /* CAN1：大 yaw MIT、四轮 3508。 */
 #define DM_BIG_YAW_CAN_ID                   0x02U
 #define DM_BIG_YAW_MASTER_ID                0x52U
-#define DM_YAW_CAN_ID                       DM_BIG_YAW_CAN_ID
-#define DM_YAW_MASTER_ID                    DM_BIG_YAW_MASTER_ID
-#define GIMBAL_YAW_MIT_INDEX                1U
 #define CAN_CHASSIS_ALL_ID                  0x1FFU
 #define CAN_M1_3508_ID                      0x205U
 #define CAN_M2_3508_ID                      0x206U
 #define CAN_M3_3508_ID                      0x207U
 #define CAN_M4_3508_ID                      0x208U
-#define CHASSIS_MODULE_NUM                  4U
+#define GIMBAL_YAW_MIT_INDEX                1U
 #define CHASSIS_DJI_MIRROR_BASE_INDEX       4U
 
 /* CAN2：拨弹、pitch、roll MIT 与小 yaw GM6020。 */
 #define DM_STRUM_CAN_ID                     0x01U
 #define DM_STRUM_MASTER_ID                  0x51U
-#define SHOOT_STRUM_MIT_INDEX               0U
 #define DM_PIT_CAN_ID                       0x03U
 #define DM_PIT_MASTER_ID                    0x53U
-#define GIMBAL_PITCH_MIT_INDEX              3U
 #define DM_ROLL_CAN_ID                      0x04U
 #define DM_ROLL_MASTER_ID                   0x54U
-#define GIMBAL_ROLL_MIT_INDEX               2U
 #define CAN_SMALL_YAW_ID                    0x205U
 #define CAN_SMALL_YAW_CURRENT_CMD_ID        0x1FEU
+#define SHOOT_STRUM_MIT_INDEX               0U
+#define GIMBAL_ROLL_MIT_INDEX               2U
+#define GIMBAL_PITCH_MIT_INDEX              3U
 #define GIMBAL_SMALL_YAW_DJI_INDEX          3U
 
 /* CAN3：三路 M2006/C610 摩擦轮。 */

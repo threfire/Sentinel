@@ -443,7 +443,7 @@ static void shoot_task_control_strum(shoot_task_control_t *control)
         return;
     }
 
-    /* 保持 18 Hz 弹频：12 发/圈对应 1.5 圈/s，即 3*pi rad/s。
+    /* 默认约 6 Hz：12 发/圈 × 0.5 圈/s，对应 SHOOT_STRUM_SPEED_RAD_S = pi rad/s。
      * 位置目标固定为 0，避免反馈角跨过 ±pi 时引入位置跳变。 */
     if (press_l)
     {

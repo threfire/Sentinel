@@ -78,13 +78,13 @@ PowerLimit_t PowerLimit = {
 void Current_RestraintRelation_Calc(PowerLimit_t *PowerLimit_Cur)
 {
 	// 遍历4个电机通道（底盘通常�?�?508电机�?
-	for(int i = 0; i < CHASSIS_MODULE_NUM; i++)
+	for(int i = 0; i < 4; i++)
 	{
 		// 获取3508电机实时数据
 		// 3508电机当前实际转速（rpm），来自电机反馈测量�?
 		PowerLimit_Cur->now_motorspeed[i] = chassis_move.chassis_3508[i].chassis_motor_measure->speed_rpm;
 		// 3508���Ŀ���������ֵ��cmd�������Ե�������ģ�����
-		PowerLimit_Cur->set_motorcurrent[i] = chassis_move.model_3508_out[i];
+		PowerLimit_Cur->set_motorcurrent[i] = chassis_move.motor_control.model_3508_out[i];
 		
 		// 获取6020电机实时数据（修正字段名与结构体匹配�?
 		// 6020电机当前实际转速（rpm�?
@@ -188,13 +188,13 @@ void Predict_Power(PowerLimit_t *PowerLimit_Pre, chassis_move_t *chassis_move)
 	// 6020电机预留功率（W），保证云台/其他关节电机基础功�?
 	// 3508底盘电机可用功率 = 总额定功�?- 6020预留功率
 	const float available_power = PowerLimit_Pre->set_power;
-	float motor_power[CHASSIS_MODULE_NUM] = {0.0f};
+	float motor_power[4] = {0.0f};
 	float power_scale = 1.0f;
 
 	PowerLimit.P_origin = 0.0f;
 	PowerLimit.P_bus = 0.0f;
 
-	for(int i = 0; i < CHASSIS_MODULE_NUM; i++)
+	for(int i = 0; i < 4; i++)
 	{
 		const float omega = PowerLimit_Pre->now_motorspeed[i];
 		const float i_cmd = PowerLimit_Pre->set_motorcurrent[i];
@@ -211,7 +211,7 @@ void Predict_Power(PowerLimit_t *PowerLimit_Pre, chassis_move_t *chassis_move)
 
 	PowerLimit_Pre->K_Reduction = power_scale;
 
-	for(int i = 0; i < CHASSIS_MODULE_NUM; i++)
+	for(int i = 0; i < 4; i++)
 	{
 		const float omega = PowerLimit_Pre->now_motorspeed[i];
 		const float i_cmd = PowerLimit_Pre->set_motorcurrent[i];

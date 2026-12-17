@@ -142,11 +142,11 @@ void auto_aim_apply_delta_udeg(int32_t dyaw_udeg,
 {
     const bool no_aim_data = (status & AUTO_AIM_STATUS_TARGET_VALID) == 0U;
     const float yaw_err_rad =
-        no_aim_data ? 0.0f : ((float)dyaw_udeg * AUTO_AIM_UDEG_TO_RAD);
+        no_aim_data ? 0.0f : ((-(float)dyaw_udeg * AUTO_AIM_UDEG_TO_RAD) + aim.yaw_offset);
     const float pitch_err_rad =
         no_aim_data ? 0.0f :
-        (((float)dpitch_udeg * AUTO_AIM_UDEG_TO_RAD) +
-         auto_aim_calc_pitch_compensation_rad(AUTO_AIM_BALLISTIC_DISTANCE_M));
+        ((-(float)dpitch_udeg * AUTO_AIM_UDEG_TO_RAD) +
+         aim.pitch_offset);
 
     taskENTER_CRITICAL();
     s_auto_aim_error.yaw_err_rad = yaw_err_rad;
@@ -175,7 +175,8 @@ static void auto_aim_init(auto_aim_t *aim_obj)
     aim_obj->status = 0U;
     aim_obj->ts_us = 0ULL;
     aim_obj->aim_rc = get_remote_control_point();
-
+	aim_obj->yaw_offset = -0.035f;
+	aim_obj->pitch_offset = -0.07f;
     auto_aim_clear_error();
 }
 

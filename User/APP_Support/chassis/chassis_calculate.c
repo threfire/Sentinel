@@ -35,7 +35,7 @@ static void limit_chassis_wheel_speed(fp32 *wheel_speed)
 {
 	fp32 max_speed = 0.0f;
 
-	for(uint8_t i = 0; i < CHASSIS_MODULE_NUM; i++)
+	for(uint8_t i = 0; i < 4; i++)
 	{
 		fp32 speed_abs = fabsf(wheel_speed[i]);
 		if(speed_abs > max_speed)
@@ -47,7 +47,7 @@ static void limit_chassis_wheel_speed(fp32 *wheel_speed)
 	if(max_speed > MAX_WHEEL_SPEED)
 	{
 		fp32 scale = MAX_WHEEL_SPEED / max_speed;
-		for(uint8_t i = 0; i < CHASSIS_MODULE_NUM; i++)
+		for(uint8_t i = 0; i < 4; i++)
 		{
 			wheel_speed[i] *= scale;
 		}

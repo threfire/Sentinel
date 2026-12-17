@@ -1,0 +1,11 @@
+{
+  "servers": {
+    "chipview": {
+      "type": "stdio",
+      "command": "C:\\Users\\huang\\Desktop\\OPS\\odom\\Odom1.4\\ChipView\\dist\\ChipView.exe",
+      "args": [
+        "--mcp"
+      ]
+    }
+  }
+}

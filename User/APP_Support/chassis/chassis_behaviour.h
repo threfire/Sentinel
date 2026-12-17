@@ -30,6 +30,8 @@ typedef enum
 	CHASSIS_FOLLOW_GIMBAL_YAW,			//底盘跟随云台yaw角度
 	CHASSIS_YAW_HOLD,							//底盘yaw目标角闭环
 	CHASSIS_SPIN,										//旋转模式
+	CHASSIS_TRANSLATE, /**< 按云台航向平移。 */
+	CHASSIS_NAVIGATION, /**< 按静态地图路径执行定位导航。 */
 	
 } chassis_behaviour_e;
 

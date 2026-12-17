@@ -411,6 +411,7 @@ void gimbal_behaviour_control_set(float *add_yaw, float *add_pitch, gimbal_contr
         *add_pitch = 0.0f;
         break;
     }
+
 }
 
 /**
@@ -727,6 +728,25 @@ void gimbal_spin_control(float *yaw, float *pitch, gimbal_control_t *control)
     gimbal_read_manual_input(&manual_yaw, &manual_pitch, control);
     *yaw = manual_yaw;
     *pitch = manual_pitch;
+    if (gimbal_behaviour == GIMBAL_AUTO_SENTINEL && auto_aim_is_active() &&
+        gimbal_small_yaw_control_is_allowed() &&
+        !gimbal_roll_safe_yaw_request_is_active() &&
+        !gimbal_roll_motion_is_active() &&
+        gimbal_feedback_ready(GIMBAL_AXIS_SMALL_YAW) &&
+        gimbal_feedback_ready(GIMBAL_AXIS_PITCH))
+    {
+        const float small_yaw_target = control->small_yaw.motor.relative_angle + auto_aim_get_yaw_err_rad();
+        const float small_yaw_limited_target = fp32_constrain(small_yaw_target,
+                                                               -SMALL_YAW_AUTO_AIM_HANDOFF_LIMIT_RAD,
+                                                               SMALL_YAW_AUTO_AIM_HANDOFF_LIMIT_RAD);
+        const float handoff_error = small_yaw_target - small_yaw_limited_target;
+        const float control_dt = (float)GIMBAL_CONTROL_TIME * 0.001f;
+        const float handoff_speed = fp32_constrain(GIMBAL_AUTO_AIM_YAW_HANDOFF_KP * handoff_error,
+                                                    -GIMBAL_AUTO_AIM_YAW_HANDOFF_MAX_SPEED,
+                                                    GIMBAL_AUTO_AIM_YAW_HANDOFF_MAX_SPEED);
+
+        *yaw += handoff_speed * control_dt;
+    }
 }
 
 /* 行为目标：切换过渡、目标来源选择和扫描跟踪。 */
@@ -886,7 +906,7 @@ void gimbal_scan_target_update(gimbal_control_t *control)
     gimbal_motor_t *small = &control->small_yaw.motor;
     const uint8_t auto_enable = (uint8_t)(gimbal_behaviour == GIMBAL_AUTO_SENTINEL && auto_aim_is_active());
     const uint8_t scan_allowed = (uint8_t)(!gimbal_roll_safe_yaw_request_is_active() && !gimbal_roll_motion_is_active() && gimbal_feedback_ready(GIMBAL_AXIS_PITCH));
-    const uint8_t scan_enable = (uint8_t)(scan_allowed && (gimbal_behaviour == GIMBAL_DEBUG || (gimbal_behaviour == GIMBAL_AUTO_SENTINEL && !auto_enable)));
+    const uint8_t scan_enable = (uint8_t)(GIMBAL_SINE_SCAN_ENABLE && scan_allowed && (gimbal_behaviour == GIMBAL_DEBUG || (gimbal_behaviour == GIMBAL_AUTO_SENTINEL && !auto_enable)));
     const uint32_t now_ms = HAL_GetTick();
     uint32_t elapsed_ms;
     float blend;
@@ -899,7 +919,9 @@ void gimbal_scan_target_update(gimbal_control_t *control)
         target->scan_active = 0U;
         if (scan_allowed && auto_enable)
         {
-            small->relative_angle_set = fp32_constrain( small->relative_angle + auto_aim_get_yaw_err_rad(), -SMALL_YAW_SCAN_LIMIT_RAD, SMALL_YAW_SCAN_LIMIT_RAD);
+            small->relative_angle_set = fp32_constrain(small->relative_angle + auto_aim_get_yaw_err_rad(),
+                                                       -SMALL_YAW_AUTO_AIM_HANDOFF_LIMIT_RAD,
+                                                       SMALL_YAW_AUTO_AIM_HANDOFF_LIMIT_RAD);
         }
         return;
     }

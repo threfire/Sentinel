@@ -5,7 +5,7 @@
   */
 #include "gimbal_control.h"
 #include "gimbal_behaviour.h"
-#include "hwt_imu.h"
+#include "imu_interface.h"
 #include "bsp_fdcan.h"
 #include "detect_task.h"
 #include "robot_param.h"
@@ -17,6 +17,120 @@
 float yaw_can_set_current = 0.0f;
 float pitch_can_set_current = 0.0f;
 int16_t shoot_can_set_current = 0;
+
+typedef enum
+{
+    GIMBAL_MIT_WAIT_DISABLE = 0,
+    GIMBAL_MIT_WAIT_FEEDBACK,
+    GIMBAL_MIT_READY,
+} gimbal_mit_state_e;
+
+typedef struct
+{
+    uint32_t state_tick;
+    uint32_t feedback_tick_before_enable;
+    gimbal_mit_state_e state;
+} gimbal_mit_lifecycle_t;
+
+static gimbal_mit_lifecycle_t gimbal_mit_lifecycle[3];
+
+static const uint8_t gimbal_mit_index[3] =
+{
+    GIMBAL_YAW_MIT_INDEX,
+    GIMBAL_PITCH_MIT_INDEX,
+    GIMBAL_ROLL_MIT_INDEX,
+};
+
+static const uint16_t gimbal_mit_can_id[3] =
+{
+    DM_BIG_YAW_CAN_ID,
+    DM_PIT_CAN_ID,
+    DM_ROLL_CAN_ID,
+};
+
+static FDCAN_HandleTypeDef *const gimbal_mit_can[3] =
+{
+    &hfdcan1,
+    &hfdcan2,
+    &hfdcan2,
+};
+
+static void gimbal_mit_rearm_start(uint8_t index, uint32_t now)
+{
+    gimbal_mit_lifecycle_t *motor;
+
+    if (index >= 3U)
+    {
+        return;
+    }
+
+    motor = &gimbal_mit_lifecycle[index];
+    Motor_DISABLE(gimbal_mit_can[index], gimbal_mit_can_id[index]);
+    motor->state = GIMBAL_MIT_WAIT_DISABLE;
+    motor->state_tick = now;
+}
+
+static void gimbal_mit_lifecycle_update(void)
+{
+    const uint32_t now = HAL_GetTick();
+
+    for (uint8_t i = 0U; i < 3U; i++)
+    {
+        gimbal_mit_lifecycle_t *motor = &gimbal_mit_lifecycle[i];
+        const MITMeasure_t *measure = &MIT_MOTOR_MEASURE[gimbal_mit_index[i]];
+        const uint32_t feedback_tick = measure->fdb.last_fdb_time;
+
+        if (motor->state == GIMBAL_MIT_WAIT_DISABLE)
+        {
+            if ((uint32_t)(now - motor->state_tick) >= GIMBAL_MIT_DISABLE_SETTLE_MS)
+            {
+                motor->feedback_tick_before_enable = feedback_tick;
+                Motor_ENABLE(gimbal_mit_can[i], gimbal_mit_can_id[i]);
+                motor->state = GIMBAL_MIT_WAIT_FEEDBACK;
+                motor->state_tick = now;
+            }
+        }
+        else if (motor->state == GIMBAL_MIT_WAIT_FEEDBACK)
+        {
+            if (feedback_tick != 0U && feedback_tick != motor->feedback_tick_before_enable &&
+                (uint32_t)(now - feedback_tick) <= GIMBAL_MIT_FEEDBACK_TIMEOUT_MS)
+            {
+                motor->state = GIMBAL_MIT_READY;
+            }
+            else if ((uint32_t)(now - motor->state_tick) >= GIMBAL_MIT_ENABLE_TIMEOUT_MS)
+            {
+                gimbal_mit_rearm_start(i, now);
+            }
+        }
+        else if (motor->state == GIMBAL_MIT_READY &&
+                 (feedback_tick == 0U || (uint32_t)(now - feedback_tick) > GIMBAL_MIT_FEEDBACK_TIMEOUT_MS))
+        {
+            gimbal_mit_rearm_start(i, now);
+        }
+    }
+}
+
+static uint8_t gimbal_mit_lifecycle_ready(gimbal_axis_e axis)
+{
+    uint8_t index;
+    if (axis == GIMBAL_AXIS_YAW)
+    {
+        index = 0U;
+    }
+    else if (axis == GIMBAL_AXIS_PITCH)
+    {
+        index = 1U;
+    }
+    else if (axis == GIMBAL_AXIS_ROLL)
+    {
+        index = 2U;
+    }
+    else
+    {
+        return 0U;
+    }
+    return (uint8_t)(gimbal_mit_lifecycle[index].state == GIMBAL_MIT_READY);
+}
 
 /**
   * @brief          初始化云台控制结构体
@@ -44,8 +158,8 @@ __attribute__((used)) void gimbal_init(gimbal_control_t *control)
     }
 
     control->gimbal_rc_ctrl = get_remote_control_point();
-    control->gimbal_INT_angle_point = get_INS_angle_point();
-    control->gimbal_INT_gyro_point = get_gyro_data_point();
+	control->gimbal_INT_angle_point = imu_get_angle_point();
+	control->gimbal_INT_gyro_point = imu_get_gyro_point();
 
     control->gimbal_yaw_motor.mode = GIMBAL_MOTOR_RAW;
     control->gimbal_yaw_motor.last_mode = GIMBAL_MOTOR_RAW;
@@ -65,9 +179,11 @@ __attribute__((used)) void gimbal_init(gimbal_control_t *control)
 
     gimbal_pid_init(&control->small_yaw.motor.relative_angle_pid, SMALL_YAW_ANGLE_PID_KP, SMALL_YAW_ANGLE_PID_KI, SMALL_YAW_ANGLE_PID_KD, SMALL_YAW_ANGLE_PID_MAX_OUT, 0.0f);
     gimbal_pid_init(&control->small_yaw.motor.speed_pid, SMALL_YAW_SPEED_PID_KP, SMALL_YAW_SPEED_PID_KI, SMALL_YAW_SPEED_PID_KD, SMALL_YAW_SPEED_PID_MAX_OUT, SMALL_YAW_SPEED_PID_MAX_IOUT);
-    Motor_ENABLE(&hfdcan1, DM_BIG_YAW_CAN_ID);
-    Motor_ENABLE(&hfdcan2, DM_PIT_CAN_ID);
-    Motor_ENABLE(&hfdcan2, DM_ROLL_CAN_ID);
+    memset(gimbal_mit_lifecycle, 0, sizeof(gimbal_mit_lifecycle));
+    for (i = 0U; i < 3U; i++)
+    {
+        gimbal_mit_rearm_start(i, HAL_GetTick());
+    }
 
     gimbal_feedback_update(control);
 
@@ -88,29 +204,30 @@ __attribute__((used)) void gimbal_init(gimbal_control_t *control)
 /** @brief 设置四轴模式与本周期执行许可。 */
 __attribute__((used)) void gimbal_set_mode(gimbal_control_t *control)
 {
-    const hwt_imu_info_t *imu = hwt906_get_info();
+    const imu_data_t *imu = imu_get_data();
     uint8_t remote_ready;
     uint8_t roll_hold;
     if (control == NULL)
     {
         return;
     }
+    gimbal_mit_lifecycle_update();
     gimbal_behaviour_mode_set(control);
     remote_ready = (uint8_t)!toe_is_error(DBUS_TOE);
     roll_hold = (uint8_t)(gimbal_roll_control_is_allowed() && (gimbal_roll_motion_is_active() || !gimbal_roll_is_lifted()));
 
-    control->gimbal_yaw_motor.control_allowed = (uint8_t)(remote_ready && gimbal_feedback_ready(GIMBAL_AXIS_YAW) && imu != NULL && imu->angle.yaw_init_flag != 0U);
+    control->gimbal_yaw_motor.control_allowed = (uint8_t)(remote_ready && gimbal_mit_lifecycle_ready(GIMBAL_AXIS_YAW) && gimbal_feedback_ready(GIMBAL_AXIS_YAW) && imu->ready != 0U);
 
     control->small_yaw.motor.control_allowed = (uint8_t)(remote_ready && gimbal_small_yaw_control_is_allowed() && gimbal_feedback_ready(GIMBAL_AXIS_SMALL_YAW) && ((control->gimbal_yaw_motor.mode != GIMBAL_MOTOR_RAW && control->gimbal_yaw_motor.control_allowed) || roll_hold));
     control->small_yaw.motor.mode = control->small_yaw.motor.control_allowed ? GIMBAL_MOTOR_ENCODE : GIMBAL_MOTOR_RAW;
 
-    control->gimbal_pitch_motor.control_allowed = (uint8_t)(remote_ready && gimbal_feedback_ready(GIMBAL_AXIS_PITCH));
+    control->gimbal_pitch_motor.control_allowed = (uint8_t)(remote_ready && gimbal_mit_lifecycle_ready(GIMBAL_AXIS_PITCH) && gimbal_feedback_ready(GIMBAL_AXIS_PITCH));
     if (!gimbal_feedback_ready(GIMBAL_AXIS_PITCH))
     {
         gimbal_motor_zero_output(&control->gimbal_pitch_motor);
     }
 
-    control->roll.control_allowed = (uint8_t)(remote_ready && gimbal_roll_control_is_allowed() && gimbal_feedback_ready(GIMBAL_AXIS_ROLL));
+    control->roll.control_allowed = (uint8_t)(remote_ready && gimbal_roll_control_is_allowed() && gimbal_mit_lifecycle_ready(GIMBAL_AXIS_ROLL) && gimbal_feedback_ready(GIMBAL_AXIS_ROLL));
     control->roll.mode = control->roll.control_allowed ? GIMBAL_MOTOR_MIT_POSITION : GIMBAL_MOTOR_RAW;
 }
 
@@ -291,7 +408,7 @@ __attribute__((used)) void gimbal_send_cmd(gimbal_control_t *control)
     small_yaw_data[1] = (uint8_t)small_yaw_cmd;
     control->small_yaw.can_send_status = canx_send_data(&hfdcan2, CAN_SMALL_YAW_CURRENT_CMD_ID, small_yaw_data, 8U);
 
-    if ((control->gimbal_yaw_motor.mode == GIMBAL_MOTOR_RAW) || (gimbal_feedback_ready(GIMBAL_AXIS_YAW) == 0u) || toe_is_error(DBUS_TOE))
+    if ((control->gimbal_yaw_motor.mode == GIMBAL_MOTOR_RAW) || (control->gimbal_yaw_motor.control_allowed == 0U) || (gimbal_feedback_ready(GIMBAL_AXIS_YAW) == 0u) || toe_is_error(DBUS_TOE))
     {
         yaw_can_set_current = 0.0f;
     }
@@ -300,7 +417,7 @@ __attribute__((used)) void gimbal_send_cmd(gimbal_control_t *control)
         yaw_can_set_current = control->gimbal_yaw_motor.given_current;
     }
 
-    if ((control->gimbal_pitch_motor.mode == GIMBAL_MOTOR_RAW) || (gimbal_feedback_ready(GIMBAL_AXIS_PITCH) == 0u) || toe_is_error(DBUS_TOE))
+    if ((control->gimbal_pitch_motor.mode == GIMBAL_MOTOR_RAW) || (control->gimbal_pitch_motor.control_allowed == 0U) || (gimbal_feedback_ready(GIMBAL_AXIS_PITCH) == 0u) || toe_is_error(DBUS_TOE))
     {
         pitch_can_set_current = 0.0f;
     }
@@ -314,6 +431,13 @@ __attribute__((used)) void gimbal_send_cmd(gimbal_control_t *control)
 
     CAN_cmd_MIT(&hfdcan1, DM_BIG_YAW_CAN_ID, 0.0f, 0.0f, 0.0f, 0.0f, yaw_cmd_torque);
     CAN_cmd_MIT(&hfdcan2, DM_PIT_CAN_ID, 0.0f, 0.0f, 0.0f, 0.0f, pitch_cmd_torque);
-    CAN_cmd_MIT(&hfdcan2, DM_ROLL_CAN_ID, roll->position_rad, roll->speed_rad_s, roll->kp, roll->kd, roll->torque_nm);
+    if (control->roll.control_allowed != 0U)
+    {
+        CAN_cmd_MIT(&hfdcan2, DM_ROLL_CAN_ID, roll->position_rad, roll->speed_rad_s, roll->kp, roll->kd, roll->torque_nm);
+    }
+    else
+    {
+        CAN_cmd_MIT(&hfdcan2, DM_ROLL_CAN_ID, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+    }
 }
 #endif

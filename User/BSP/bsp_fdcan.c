@@ -40,6 +40,7 @@ uint16_t rec_id3;
 
 uint8_t MOTOR_Data[8]={0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}; // 电机数据
 uint8_t MOTOR_Enable[8]={0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFC};   // 电机使能命令
+uint8_t MOTOR_Disable[8]={0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFD}; // 电机失能命令
 uint8_t MOTOR_Save_zero[8]={0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFE}; // 电机保存零点命令
 uint8_t RS_MOTOR_PRE_MODE[8]={0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0xFD}; // 灵足电机私有模式
 uint8_t RS_MOTOR_MIT_MODE[8]={0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x02, 0xFD}; // 灵足电机mit模式
@@ -263,6 +264,11 @@ void Motor_ENABLE(FDCAN_HandleTypeDef *hcan, uint16_t id)
 	canx_send_data(hcan, id, MOTOR_Enable, 8);
 }
 
+void Motor_DISABLE(FDCAN_HandleTypeDef *hcan, uint16_t id)
+{
+	canx_send_data(hcan, id, MOTOR_Disable, 8);
+}
+
 void Motor_save_zero(FDCAN_HandleTypeDef *hcan, uint16_t id)
 {
 	canx_send_data(hcan, id, MOTOR_Save_zero, 8);
@@ -291,6 +297,7 @@ uint8_t fdcan1_receive(hcan_t *hfdcan, uint16_t *rec_id, uint8_t *buf)
 
 	if(HAL_FDCAN_GetRxMessage(hfdcan, FDCAN_RX_FIFO0, &pRxHeader, buf) == HAL_OK)
 	{
+		can.rx_count++;
 		uint32_t fdb_time = HAL_GetTick();
 		*rec_id = (uint16_t)pRxHeader.Identifier;
 
@@ -454,17 +461,33 @@ uint8_t fdcan3_receive(hcan_t *hfdcan, uint16_t *rec_id, uint8_t *buf)
 
 void fdcan1_rx_callback(void)
 {
-	len1 = fdcan1_receive(&hfdcan1, &rec_id1, rx_data1);  // 获取实际数据长度
-	chassis_odometer_can_rx(rec_id1, rx_data1, len1);
+	/* 每次中断最多处理进入时的队列长度，保证中断有界退出。 */
+	uint32_t pending = HAL_FDCAN_GetRxFifoFillLevel(&hfdcan1, FDCAN_RX_FIFO0);
+	while (pending-- != 0U)
+	{
+		len1 = fdcan1_receive(&hfdcan1, &rec_id1, rx_data1);  // 获取实际数据长度
+		if (len1 != 0U)
+		{
+			chassis_odometer_can_rx(rec_id1, rx_data1, len1);
+		}
+	}
 
 }
 void fdcan2_rx_callback(void)
 {
-	len2 = fdcan2_receive(&hfdcan2, &rec_id2, rx_data2);
+	uint32_t pending = HAL_FDCAN_GetRxFifoFillLevel(&hfdcan2, FDCAN_RX_FIFO1);
+	while (pending-- != 0U)
+	{
+		len2 = fdcan2_receive(&hfdcan2, &rec_id2, rx_data2);
+	}
 }
 void fdcan3_rx_callback(void)
 {
-	len3 = fdcan3_receive(&hfdcan3, &rec_id3, rx_data3);
+	uint32_t pending = HAL_FDCAN_GetRxFifoFillLevel(&hfdcan3, FDCAN_RX_FIFO0);
+	while (pending-- != 0U)
+	{
+		len3 = fdcan3_receive(&hfdcan3, &rec_id3, rx_data3);
+	}
 }
 
 void HAL_FDCAN_RxFifo0Callback(FDCAN_HandleTypeDef *hfdcan, uint32_t RxFifo0ITs)
@@ -493,14 +516,39 @@ void HAL_FDCAN_ErrorCallback(FDCAN_HandleTypeDef *hfdcan)
 		
         /* 清除旧状态（可根据需求选择清除全部或保留累积状态） */
         can_error_status = CAN_ERROR_NONE;
+        if ((hfdcan->Instance->PSR & FDCAN_PSR_EW) != 0U) can_error_status |= CAN_ERROR_WARNING;
+        if ((hfdcan->Instance->PSR & FDCAN_PSR_EP) != 0U) can_error_status |= CAN_ERROR_PASSIVE;
+        if ((hfdcan->Instance->PSR & FDCAN_PSR_BO) != 0U) can_error_status |= CAN_ERROR_BUS_OFF;
         
         /* 映射 HAL 错误到自定义状态*/
-        if (hal_error & FDCAN_IT_ERROR_WARNING)   can_error_status |= CAN_ERROR_WARNING;
-        if (hal_error & FDCAN_IT_ERROR_PASSIVE)   can_error_status |= CAN_ERROR_PASSIVE;
-        if (hal_error & FDCAN_IT_BUS_OFF)   can_error_status |= CAN_ERROR_BUS_OFF;
-        if (hal_error & FDCAN_IT_ARB_PROTOCOL_ERROR) can_error_status |= CAN_ERROR_PROTOCOL_ARB;
-        if (hal_error & FDCAN_IT_DATA_PROTOCOL_ERROR) can_error_status |= CAN_ERROR_PROTOCOL_DATA;
+        if (hal_error & HAL_FDCAN_ERROR_PROTOCOL_ARBT) can_error_status |= CAN_ERROR_PROTOCOL_ARB;
+        if (hal_error & HAL_FDCAN_ERROR_PROTOCOL_DATA) can_error_status |= CAN_ERROR_PROTOCOL_DATA;
        
+    }
+}
+
+void HAL_FDCAN_ErrorStatusCallback(FDCAN_HandleTypeDef *hfdcan, uint32_t error_status_interrupts)
+{
+    uint32_t peripheral_status;
+
+    if (hfdcan != &hfdcan1)
+    {
+        return;
+    }
+
+    peripheral_status = hfdcan->Instance->PSR;
+    can_error_status = (CAN_ErrorStatus)((uint32_t)can_error_status &
+                      (CAN_ERROR_PROTOCOL_ARB | CAN_ERROR_PROTOCOL_DATA));
+    if ((peripheral_status & FDCAN_PSR_EW) != 0U) can_error_status |= CAN_ERROR_WARNING;
+    if ((peripheral_status & FDCAN_PSR_EP) != 0U) can_error_status |= CAN_ERROR_PASSIVE;
+    if ((peripheral_status & FDCAN_PSR_BO) != 0U) can_error_status |= CAN_ERROR_BUS_OFF;
+
+    if (((error_status_interrupts & FDCAN_IT_BUS_OFF) != 0U) &&
+        ((peripheral_status & FDCAN_PSR_BO) != 0U))
+    {
+        can.bus_off_count++;
+        /* 清除 INIT 请求硬件执行总线恢复，空闲序列检测由控制器完成。 */
+        CLEAR_BIT(hfdcan->Instance->CCCR, FDCAN_CCCR_INIT);
     }
 }
 

@@ -7,14 +7,12 @@
 
 #include "FreeRTOS.h"
 #include "cmsis_os.h"
-#include "flash_log.h"
 #include "remote_control.h"
 #include "task.h"
 #include "usart.h"
 
 static error_t error_list[ERROR_LIST_LENGHT + 1];
 static uint8_t detect_inited = 0U;
-static uint8_t detect_error_last[ERROR_LIST_LENGHT];
 
 static bool_t detect_dbus_rx_active(uint32_t now)
 {
@@ -63,9 +61,9 @@ static void detect_init(uint32_t time)
         {100, 100, 8},
         {100, 100, 8},
         {100, 100, 8},
-        {2, 3, 4},
-        {2, 3, 3},
-        {2, 3, 3},
+        {100, 3, 4},
+        {100, 3, 3},
+        {100, 3, 3},
         {2, 3, 7},
         {5, 5, 7},
         {40, 200, 7},
@@ -88,7 +86,6 @@ static void detect_init(uint32_t time)
         error_list[i].last_time = time;
         error_list[i].lost_time = time;
         error_list[i].work_time = time;
-        detect_error_last[i] = error_list[i].error_exist;
     }
 
     error_list[ERROR_LIST_LENGHT].enable = 0U;
@@ -151,15 +148,6 @@ void detect_task(void *pvParameters)
                 error_list[i].error_exist = 0U;
             }
 
-            if (detect_error_last[i] != error_list[i].error_exist)
-            {
-                const char *detail = (error_list[i].error_exist != 0U) ? "lost" : "recover";
-
-                (void)flash_log_enqueue_error(FLASH_LOG_SOURCE_DETECT,
-                                              (int16_t)i,
-                                              detail);
-                detect_error_last[i] = error_list[i].error_exist;
-            }
         }
 
         vTaskDelay(DETECT_CONTROL_TIME);

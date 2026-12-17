@@ -29,16 +29,16 @@
 
 /* 拨弹轮控制参数 */
 #ifndef SHOOT_STRUM_SPEED_RAD_S
-#define SHOOT_STRUM_SPEED_RAD_S (3.0f * PI)
+#define SHOOT_STRUM_SPEED_RAD_S (0.5f * PI)
 #endif
 #ifndef SHOOT_STRUM_SPEED_KP
 #define SHOOT_STRUM_SPEED_KP 0.0f
 #endif
 #ifndef SHOOT_STRUM_SPEED_KD
-#define SHOOT_STRUM_SPEED_KD 1.2f
+#define SHOOT_STRUM_SPEED_KD 3.0f
 #endif
 #ifndef SHOOT_STRUM_SPEED_TORQUE_FF_NM
-#define SHOOT_STRUM_SPEED_TORQUE_FF_NM 0.8f // 持续拨弹沿转动方向的前馈力矩，单位 N*m
+#define SHOOT_STRUM_SPEED_TORQUE_FF_NM 1.0f // 持续拨弹沿转动方向的前馈力矩，单位 N*m
 #endif
 
 /* 摩擦轮目标与保护配置 */
@@ -89,15 +89,15 @@
 
 /* fric1 ADRC 参数 */
 #ifndef SHOOT_FRIC1_B0
-#define SHOOT_FRIC1_B0 10000.0f
+#define SHOOT_FRIC1_B0 10000.9189f
 #endif
 
 #ifndef SHOOT_FRIC1_RESPONSE_TIME_S
-#define SHOOT_FRIC1_RESPONSE_TIME_S 0.01269442f
+#define SHOOT_FRIC1_RESPONSE_TIME_S 0.02612907f
 #endif
 
 #ifndef SHOOT_FRIC1_OBSERVER_RATIO
-#define SHOOT_FRIC1_OBSERVER_RATIO 2.5f
+#define SHOOT_FRIC1_OBSERVER_RATIO 3.5f
 #endif
 
 #ifndef SHOOT_FRIC1_OUTPUT_RATE_LIMIT
@@ -106,15 +106,15 @@
 
 /* fric2 ADRC 参数 */
 #ifndef SHOOT_FRIC2_B0
-#define SHOOT_FRIC2_B0 10000.0f
+#define SHOOT_FRIC2_B0 8100.9189f
 #endif
 
 #ifndef SHOOT_FRIC2_RESPONSE_TIME_S
-#define SHOOT_FRIC2_RESPONSE_TIME_S 0.01269442f
+#define SHOOT_FRIC2_RESPONSE_TIME_S 0.02612907f
 #endif
 
 #ifndef SHOOT_FRIC2_OBSERVER_RATIO
-#define SHOOT_FRIC2_OBSERVER_RATIO 2.5f
+#define SHOOT_FRIC2_OBSERVER_RATIO 3.5f
 #endif
 
 #ifndef SHOOT_FRIC2_OUTPUT_RATE_LIMIT
@@ -123,15 +123,15 @@
 
 /* fric3 ADRC 参数 */
 #ifndef SHOOT_FRIC3_B0
-#define SHOOT_FRIC3_B0 10000.0f
+#define SHOOT_FRIC3_B0 10000.9189f
 #endif
 
 #ifndef SHOOT_FRIC3_RESPONSE_TIME_S
-#define SHOOT_FRIC3_RESPONSE_TIME_S 0.01269442f
+#define SHOOT_FRIC3_RESPONSE_TIME_S 0.02612907f
 #endif
 
 #ifndef SHOOT_FRIC3_OBSERVER_RATIO
-#define SHOOT_FRIC3_OBSERVER_RATIO 2.5f
+#define SHOOT_FRIC3_OBSERVER_RATIO 3.5f
 #endif
 
 #ifndef SHOOT_FRIC3_OUTPUT_RATE_LIMIT
@@ -140,7 +140,7 @@
 
 /* ADRC 非线性项配置 */
 #ifndef SHOOT_FRIC_ERROR_LINEAR_ZONE
-#define SHOOT_FRIC_ERROR_LINEAR_ZONE 120  // fal 线性区，增大后误差段更平缓
+#define SHOOT_FRIC_ERROR_LINEAR_ZONE 28  // fal 线性区，增大后误差段更平缓
 #endif
 
 #ifndef SHOOT_FRIC_ALPHA1
@@ -157,7 +157,7 @@
 #endif
 
 #ifndef SHOOT_FRIC1_FF_TRIGGER_DROP_RPM
-#define SHOOT_FRIC1_FF_TRIGGER_DROP_RPM 300.0f // fric1 掉速触发阈值
+#define SHOOT_FRIC1_FF_TRIGGER_DROP_RPM 500.0f // fric1 掉速触发阈值
 #endif
 
 #ifndef SHOOT_FRIC1_FF_MIN_SPEED_RATIO
@@ -165,7 +165,7 @@
 #endif
 
 #ifndef SHOOT_FRIC1_FF_CURRENT
-#define SHOOT_FRIC1_FF_CURRENT 1.0f        // fric1 固定前馈电流，单位 A
+#define SHOOT_FRIC1_FF_CURRENT 0.5f        // fric1 固定前馈电流，单位 A
 #endif
 
 #ifndef SHOOT_FRIC1_FF_DURATION_MS
@@ -177,7 +177,7 @@
 #endif
 
 #ifndef SHOOT_FRIC2_FF_TRIGGER_DROP_RPM
-#define SHOOT_FRIC2_FF_TRIGGER_DROP_RPM 300.0f // fric2 掉速触发阈值
+#define SHOOT_FRIC2_FF_TRIGGER_DROP_RPM 500.0f // fric2 掉速触发阈值
 #endif
 
 #ifndef SHOOT_FRIC2_FF_MIN_SPEED_RATIO
@@ -185,7 +185,7 @@
 #endif
 
 #ifndef SHOOT_FRIC2_FF_CURRENT
-#define SHOOT_FRIC2_FF_CURRENT 1.0f        // fric2 固定前馈电流，单位 A
+#define SHOOT_FRIC2_FF_CURRENT 0.5f        // fric2 固定前馈电流，单位 A
 #endif
 
 #ifndef SHOOT_FRIC2_FF_DURATION_MS
@@ -197,7 +197,7 @@
 #endif
 
 #ifndef SHOOT_FRIC3_FF_TRIGGER_DROP_RPM
-#define SHOOT_FRIC3_FF_TRIGGER_DROP_RPM 400.0f // fric3 掉速触发阈值
+#define SHOOT_FRIC3_FF_TRIGGER_DROP_RPM 500.0f // fric3 掉速触发阈值
 #endif
 
 #ifndef SHOOT_FRIC3_FF_MIN_SPEED_RATIO
@@ -205,7 +205,7 @@
 #endif
 
 #ifndef SHOOT_FRIC3_FF_CURRENT
-#define SHOOT_FRIC3_FF_CURRENT 1.0f        // fric3 固定前馈电流，单位 A
+#define SHOOT_FRIC3_FF_CURRENT 0.5f        // fric3 固定前馈电流，单位 A
 #endif
 
 #ifndef SHOOT_FRIC3_FF_DURATION_MS
@@ -218,7 +218,7 @@
 
 /* 三路摩擦轮安装方向 */
 #ifndef SHOOT_FRIC1_DIRECTION
-#define SHOOT_FRIC1_DIRECTION -1          // fric1 实际安装方向
+#define SHOOT_FRIC1_DIRECTION 1          // fric1 实际安装方向
 #endif
 
 #ifndef SHOOT_FRIC2_DIRECTION
@@ -231,11 +231,11 @@
 
 /* 发射热量模型配置 */
 #ifndef SHOOT_HEAT_PER_BULLET
-#define SHOOT_HEAT_PER_BULLET 100U        // 单发弹丸增加热量
+#define SHOOT_HEAT_PER_BULLET 10U        // 单发弹丸增加热量
 #endif
 
 #ifndef SHOOT_HEAT_LIMIT
-#define SHOOT_HEAT_LIMIT 200U             // 热量上限，预测达到或超过该值时禁止拨弹
+#define SHOOT_HEAT_LIMIT 300U             // 热量上限，预测达到或超过该值时禁止拨弹
 #endif
 
 #ifndef SHOOT_HEAT_COOL_PER_SECOND

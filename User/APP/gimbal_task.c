@@ -7,7 +7,7 @@
 
 #include "gimbal_task.h"
 #include "gimbal_behaviour.h"
-#include "hwt_imu.h"
+#include "imu_interface.h"
 #include "bsp_fdcan.h"
 #include "detect_task.h"
 #include "user_lib.h"
@@ -604,10 +604,10 @@ void gimbal_motor_feedback_update(gimbal_motor_t *motor, const gimbal_control_t 
     {
         return;
     }
-    const hwt_imu_info_t *imu = hwt906_get_info();
-    const float *gyro = hwt906_get_gimbal_gyro_point();
+    const imu_data_t *imu = imu_get_data();
+    const float *gyro = imu_get_gyro_point();
     const float dt = (float)GIMBAL_CONTROL_TIME * 0.001f;
-    const uint8_t angle_ready = (uint8_t)(control->gimbal_INT_angle_point != NULL && imu != NULL && imu->angle.yaw_init_flag != 0U);
+    const uint8_t angle_ready = (uint8_t)(control->gimbal_INT_angle_point != NULL && imu->ready != 0U);
     const MITMeasure_t *measure;
     float speed;
     float last_gyro = motor->gyro;
@@ -646,7 +646,7 @@ void gimbal_motor_feedback_update(gimbal_motor_t *motor, const gimbal_control_t 
     }
     if (angle_ready && motor->axis == GIMBAL_AXIS_YAW)
     {
-        motor->absolute_angle = imu->angle.yaw_total_rad;
+        motor->absolute_angle = imu->yaw_total_rad;
         if (motor->feedback_ready && (motor->angle_offset_init || measure->fdb.last_fdb_time != 0U))
         {
             motor->angle_offset = GIMBAL_YAW_FOWARD_ANGLE_RAD;
@@ -703,7 +703,7 @@ void gimbal_motor_feedback_update(gimbal_motor_t *motor, const gimbal_control_t 
     }
     if (control->gimbal_INT_gyro_point != NULL)
     {
-        motor->gyro = motor->axis == GIMBAL_AXIS_YAW ? control->gimbal_INT_gyro_point[INS_GYRO_Z_ADDRESS_OFFSET] : PITCH_FEEDBACK_SIGN * gyro[HWT_AXIS_PITCH];
+        motor->gyro = motor->axis == GIMBAL_AXIS_YAW ? control->gimbal_INT_gyro_point[INS_GYRO_Z_ADDRESS_OFFSET] : PITCH_FEEDBACK_SIGN * gyro[1];
         motor->gyro_last = motor->gyro_update_init ? last_gyro : motor->gyro;
         motor->gyro_accel = motor->gyro_update_init ? (motor->gyro - last_gyro) / dt : 0.0f;
         motor->gyro_update_init = 1U;
@@ -892,6 +892,10 @@ __attribute__((used)) void gimbal_motor_relative_angle_control(gimbal_motor_t *m
     if (motor->axis == GIMBAL_AXIS_YAW)
     {
         gimbal_calc_angle_speed_torque(motor, &motor->relative_angle_pid, rad_format(motor->relative_angle_set - motor->relative_angle), motor->relative_speed);
+    }
+    else if (motor->axis == GIMBAL_AXIS_PITCH)
+    {
+        gimbal_calc_angle_speed_torque(motor, &motor->relative_angle_pid, motor->relative_angle_set - motor->relative_angle, motor->relative_speed);
     }
     else
     {

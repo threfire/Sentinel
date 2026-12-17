@@ -33,7 +33,7 @@
 #include "bsp_dwt.h"
 #include "bsp_tim24.h"
 #include "gimbal_task.h"
-#include "hwt_imu.h"
+#include "imu_interface.h"
 #include "auto_aim.h"
 #include "remote_control.h"
 
@@ -382,7 +382,7 @@ static bool gimbal_get_state(gimbal_state_t *out, void *user) {
         return false;
     const gimbal_motor_t *yaw = get_yaw_motor_point();
     const gimbal_motor_t *pit = get_pitch_motor_point();
-    const float *imu = get_INS_angle_point();
+    const float *imu = imu_get_angle_point();
     const float INV_PI = 0.31830988618379067154f; /* 1/pi */
     if(yaw && pit) {
         out->enc_yaw = (int32_t)(yaw->relative_angle * 180000000.0f * INV_PI);

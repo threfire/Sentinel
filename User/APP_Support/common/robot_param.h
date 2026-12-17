@@ -37,10 +37,6 @@ extern "C" {
 #define ROBOT_CHASSIS   ROBOT_CHASSIS_OMNI
 #define ROBOT_FRICTION  ROBOT_FRICTION_3508
 
-/* ========================= 外部 Flash 日志配置 ========================= */
-#define FLASH_LOG_ENABLE        0U   // 外部 Flash 错误日志开关，0=关闭，1=开启
-#define FLASH_LOG_QUEUE_DEPTH   8U   // RAM 日志队列深度，控制循环只入队
-
 /* ========================= 云台角度 PID 参数 ========================= */
 /* yaw 轴陀螺仪绝对角控制 PID */
 #define YAW_GYRO_ABSOLUTE_PID_KP           2.555f
@@ -50,11 +46,11 @@ extern "C" {
 #define YAW_GYRO_ABSOLUTE_PID_MAX_IOUT     0.0f
 
 /* pitch 轴编码器相对角控制 PID */
-#define PITCH_ENCODE_RELATIVE_PID_KP       2.8f
-#define PITCH_ENCODE_RELATIVE_PID_KI       0.0f
+#define PITCH_ENCODE_RELATIVE_PID_KP       3.8f
+#define PITCH_ENCODE_RELATIVE_PID_KI       0.1f
 #define PITCH_ENCODE_RELATIVE_PID_KD       0.70f
 #define PITCH_ENCODE_RELATIVE_PID_MAX_OUT  2.0f
-#define PITCH_ENCODE_RELATIVE_PID_MAX_IOUT 0.0f
+#define PITCH_ENCODE_RELATIVE_PID_MAX_IOUT 0.5f
 
 /* yaw 轴编码器相对角控制 PID */
 #define YAW_ENCODE_RELATIVE_PID_KP         YAW_GYRO_ABSOLUTE_PID_KP
@@ -87,19 +83,24 @@ extern "C" {
 #define GIMBAL_PITCH_STATIC_FRICTION_FILTER_ALPHA 0.1f
 
 /* pitch 自瞄目标规划与反馈时效 */
-#define GIMBAL_AUTO_AIM_PITCH_KP            9.0f    // 目标角误差到规划速度的增益，1/s
-#define GIMBAL_AUTO_AIM_PITCH_MAX_SPEED     (720.0f * GIMBAL_PI / 180.0f) // 规划速度上限，rad/s
-#define GIMBAL_AUTO_AIM_PITCH_MAX_ACCEL     (5100.0f * GIMBAL_PI / 180.0f) // 规划加速度上限，rad/s^2
+#define GIMBAL_AUTO_AIM_PITCH_KP            30.0f    // 目标角误差到规划速度的增益，1/s
+#define GIMBAL_AUTO_AIM_PITCH_MAX_SPEED     (960.0f * GIMBAL_PI / 180.0f) // 规划速度上限，rad/s
+#define GIMBAL_AUTO_AIM_PITCH_MAX_ACCEL     (6200.0f * GIMBAL_PI / 180.0f) // 规划加速度上限，rad/s^2
+#define GIMBAL_AUTO_AIM_YAW_HANDOFF_KP      2.0f    // 大 yaw 接管小 yaw 超限目标的比例增益，1/s
+#define GIMBAL_AUTO_AIM_YAW_HANDOFF_MAX_SPEED 1.0f  // 大 yaw 自瞄接管角速度上限，rad/s
 #define GIMBAL_PITCH_MIT_FDB_TIMEOUT        100U    // pitch MIT 反馈有效时长，ms
+#define GIMBAL_MIT_DISABLE_SETTLE_MS        30U     // MIT 失能后等待时间，ms
+#define GIMBAL_MIT_ENABLE_TIMEOUT_MS        150U    // MIT 使能后的反馈确认超时，ms
+#define GIMBAL_MIT_FEEDBACK_TIMEOUT_MS      100U    // MIT 运行态反馈超时，ms
 
 /* 小 yaw GM6020 双环 PID 与电流限幅 */
 #define SMALL_YAW_6020_CURRENT_LIMIT_A    3.0f
-#define SMALL_YAW_ANGLE_PID_KP            5.60f
+#define SMALL_YAW_ANGLE_PID_KP            7.60f
 #define SMALL_YAW_ANGLE_PID_KI            0.0f
-#define SMALL_YAW_ANGLE_PID_KD            0.08f
+#define SMALL_YAW_ANGLE_PID_KD            0.1f
 #define SMALL_YAW_ANGLE_PID_MAX_OUT       2.0f
-#define SMALL_YAW_SPEED_PID_KP            1.0f
-#define SMALL_YAW_SPEED_PID_KI            0.02f
+#define SMALL_YAW_SPEED_PID_KP            1.2f
+#define SMALL_YAW_SPEED_PID_KI            0.05f
 #define SMALL_YAW_SPEED_PID_KD            0.0f
 #define SMALL_YAW_SPEED_PID_MAX_OUT       SMALL_YAW_6020_CURRENT_LIMIT_A
 #define SMALL_YAW_SPEED_PID_MAX_IOUT      0.2f
@@ -110,9 +111,11 @@ extern "C" {
 #define AUTO_AIM_STATUS_TARGET_VALID       0x0001U
 
 /* 自动哨兵正弦扫描参数：开关、角度范围和周期。 */
+#define GIMBAL_SINE_SCAN_ENABLE            1U /* 正弦扫描总开关：1 开启，0 关闭；保留自瞄跟踪 */
 #define GIMBAL_DEBUG_SMALL_YAW_SINE_ENABLE 1U
 #define GIMBAL_DEBUG_PITCH_SINE_ENABLE     1U
 #define SMALL_YAW_SCAN_LIMIT_RAD           (30.0f * PI / 180.0f) /* 小 yaw 幅值，单位 rad */
+#define SMALL_YAW_AUTO_AIM_HANDOFF_LIMIT_RAD (SMALL_YAW_SCAN_LIMIT_RAD * (2.0f / 3.0f)) /* 自瞄时大 yaw 接管阈值，单位 rad */
 #define PITCH_DEBUG_SINE_LOWER_ANGLE_RAD   1.60f /* pitch 正弦原始角下限，单位 rad */
 #define PITCH_DEBUG_SINE_UPPER_ANGLE_RAD   2.15f /* pitch 正弦原始角上限，单位 rad */
 #define SMALL_YAW_DEBUG_SINE_PERIOD_MS     4000U               /* 正弦周期，单位 ms */
@@ -155,9 +158,9 @@ extern "C" {
 /* ========================= 云台机械限位与初始化配置 ========================= */
 #define PITCH_FEEDBACK_SIGN               (-1.0f)     // pitch 原始反馈到标准坐标的方向系数
 #define PITCH_FEEDBACK_OFFSET_RAD          3.2f        // pitch 原始反馈到标准坐标的偏置（rad）
-#define PITCH_HEAD_UP_MOTOR_ANGLE_RAD      2.3f        // 原始反馈：pitch 抬头位置（rad）
-#define PITCH_HEAD_DOWN_MOTOR_ANGLE_RAD    1.4f        // 原始反馈：pitch 低头位置（rad）
-#define PITCH_ROLL_SAFE_ANGLE_RAD    			 1.44f        // 原始反馈：pitch roll抬起/倒下时 保持位置（rad）
+#define PITCH_HEAD_UP_MOTOR_ANGLE_RAD      2.2f        // 原始反馈：pitch 抬头位置（rad）
+#define PITCH_HEAD_DOWN_MOTOR_ANGLE_RAD    1.28f        // 原始反馈：pitch 低头位置（rad）
+#define PITCH_ROLL_SAFE_ANGLE_RAD    			 1.34f        // 原始反馈：pitch roll抬起/倒下时 保持位置（rad）
 #define PITCH_LIFT_MID_MOTOR_ANGLE_RAD     (0.5f * (PITCH_HEAD_UP_MOTOR_ANGLE_RAD + PITCH_HEAD_DOWN_MOTOR_ANGLE_RAD)) // 原始反馈：roll 抬升完成后的 pitch 中位（rad）
 #define PITCH_HEAD_UP_CONTROL_ANGLE_RAD   (PITCH_FEEDBACK_SIGN * PITCH_HEAD_UP_MOTOR_ANGLE_RAD + PITCH_FEEDBACK_OFFSET_RAD)
 #define PITCH_HEAD_DOWN_CONTROL_ANGLE_RAD (PITCH_FEEDBACK_SIGN * PITCH_HEAD_DOWN_MOTOR_ANGLE_RAD + PITCH_FEEDBACK_OFFSET_RAD)
@@ -194,7 +197,7 @@ extern "C" {
 
 /* ========================= 射速估计参数 ========================= */
 #define SHOOT_FRIC_WHEEL_RADIUS_M          0.020f
-#define SHOOT_BULLET_42MM_MASS_KG          0.0404f
+#define SHOOT_BULLET_17MM_MASS_KG          0.0032f
 #define SHOOT_FRIC_ROTATING_MASS_KG        0.1793f
 #define SHOOT_FRIC_ROTATING_INERTIA_KGM2   (0.5f * SHOOT_FRIC_ROTATING_MASS_KG * SHOOT_FRIC_WHEEL_RADIUS_M * SHOOT_FRIC_WHEEL_RADIUS_M)
 #define SHOOT_BULLET_SPEED_EST_TRIGGER_DROP_RPM 600.0f
@@ -202,7 +205,7 @@ extern "C" {
 #define SHOOT_BULLET_SPEED_EST_WINDOW_MS   20U
 #define SHOOT_BULLET_SPEED_EST_COEFF_MPS_PER_RPM \
     ((3.0f * SHOOT_FRIC_ROTATING_INERTIA_KGM2 * 2.0f * PI) / \
-     (60.0f * SHOOT_BULLET_42MM_MASS_KG * SHOOT_FRIC_WHEEL_RADIUS_M))
+     (60.0f * SHOOT_BULLET_17MM_MASS_KG * SHOOT_FRIC_WHEEL_RADIUS_M))
 #define SHOOT_FIRE_DETECT_TRIGGER_DROP_RPM 600.0f // 开火检测掉速阈值，单位 rpm
 #define SHOOT_FIRE_DETECT_MIN_SPEED_RATIO  0.85f  // 摩擦轮达到目标转速比例后允许检测
 #define SHOOT_FIRE_DETECT_CURRENT_A        2.0f   // 开火检测反馈电流阈值，单位 A
@@ -217,8 +220,8 @@ extern "C" {
 #endif
 
 /* ========================= 大 yaw 与 roll 机械角配置 ========================= */
-#define GIMBAL_YAW_FOWARD_ANGLE_RAD      -3.0647f    // 大 yaw 朝前机械角
-#define GIMBAL_ROLL_YAW_SAFE_ANGLE_RAD      -2.9554f		// 大 yaw 允许抬放 roll 位置（rad）
+#define GIMBAL_YAW_FOWARD_ANGLE_RAD      -1.0308f    // 大 yaw 朝前机械角
+#define GIMBAL_ROLL_YAW_SAFE_ANGLE_RAD      -0.9215f		// 大 yaw 允许抬放 roll 位置（rad）
 #define GIMBAL_ROLL_YAW_TRIGGER_TOLERANCE_RAD 0.085f // roll 抬放触发时的大 yaw 安全角误差（rad）
 #define GIMBAL_ROLL_LIFT_ANGLE_RAD          1.52388f    // roll 抬起位置（rad）
 #define GIMBAL_ROLL_LOWER_ANGLE_RAD         -0.2846f    // roll 倒下位置（rad）
@@ -229,8 +232,8 @@ extern "C" {
 #define GIMBAL_ROLL_ARRIVE_ERROR_RAD        0.17453293f // roll 到位角度误差（±10°，rad）
 #define GIMBAL_ROLL_ARRIVE_SPEED_RAD_S      0.1f        // roll 到位角速度阈值（rad/s）
 #define GIMBAL_ROLL_FEEDBACK_TIMEOUT_MS     100U        // roll 反馈超时时间（ms）
-#define SMALL_YAW_FORWARD_ECD               700U  // 小 yaw 朝前时的 6020 编码器值
-#define SMALL_YAW_LOWER_ECD                 520U  // roll 倒下时的小 yaw 目标编码器值
+#define SMALL_YAW_FORWARD_ECD               3384U  // 小 yaw 朝前时的 6020 编码器值
+#define SMALL_YAW_LOWER_ECD                 3204U  // roll 倒下时的小 yaw 目标编码器值
 
 /* ========================= 底盘几何与电机映射 ========================= */
 /* 十字全向轮底盘：x 轴向右，y 轴向前，轮距 0.56 m */
@@ -282,6 +285,33 @@ extern "C" {
 #define CHASSIS_LAT_ACCEL_LIMIT           9.0f               // 底盘高速转弯横向加速度上限，单位 m/s^2
 #define CHASSIS_LAT_SPEED_EPS             1.0f               // 横向加速度限幅启用的最小平移速度，单位 m/s
 
+/* ========================= 自动哨兵定位导航 ========================= */
+#define CHASSIS_ODOMETER_RX_TIMEOUT_MS    20U                // 里程计分包组帧超时，单位 ms
+#define CHASSIS_ODOMETER_TIMEOUT_MS       100U               // 里程计位置数据有效时长，单位 ms
+#define CHASSIS_NAV_FIELD_WIDTH_MM        12000.0f            // 地图内边界宽度，单位 mm
+#define CHASSIS_NAV_FIELD_HEIGHT_MM       8000.0f             // 地图内边界高度，单位 mm
+#define CHASSIS_NAV_CLEARANCE_MM          320.0f              // 机器人中心到墙体和台阶的安全距离，单位 mm
+#define CHASSIS_NAV_CORNER_MARGIN_MM      80.0f               // 可见图角点相对安全边界的附加裕量，单位 mm
+#define CHASSIS_NAV_WAYPOINT_RADIUS_MM    50.0f               // 中间路径点切换半径，单位 mm
+#define CHASSIS_NAV_MAX_WAYPOINTS         10U                 // 静态可见图最大路径点数量
+#define CHASSIS_NAV_POSITION_KP           1.5f               // 位置误差到平移速度的比例系数，单位 (m/s)/m
+#define CHASSIS_NAV_YAW_KP                3.0f               // 航向误差到旋转速度的比例系数，单位 (rad/s)/rad
+#define CHASSIS_NAV_MAX_SPEED             1.2f               // 自动导航最大平移速度，单位 m/s
+#define CHASSIS_NAV_MAX_WZ                1.5f               // 自动导航最大旋转速度，单位 rad/s
+#define CHASSIS_NAV_ARRIVE_RADIUS_MM      50.0f              // 位置到达判定半径，单位 mm
+#define CHASSIS_NAV_ARRIVE_YAW_DEG        3.0f               // 航向到达判定误差，单位 deg
+#define CHASSIS_NAV_DEFAULT_ENABLE        0U                 // 自动哨兵进入导航模式后的默认目标开关
+#define CHASSIS_NAV_START_X_M             0.6f               // 首次定位时机器人地图 x 坐标，单位 m
+#define CHASSIS_NAV_START_Y_M            (-1.0f)             // 首次定位时机器人地图 y 坐标，单位 m
+#define CHASSIS_NAV_START_YAW_DEG         0.0f               // 首次定位时机器人地图航向，单位 deg
+#define CHASSIS_NAV_DEFAULT_TARGET_X_M    6.0f               // 默认目标点地图 x 坐标，单位 m
+#define CHASSIS_NAV_DEFAULT_TARGET_Y_M   (-4.0f)             // 默认目标点地图 y 坐标，单位 m
+#define CHASSIS_NAV_DEFAULT_TARGET_YAW_DEG 0.0f              // 默认目标点航向，单位 deg
+#define CHASSIS_NAV_ODOM_X_SIGN           1.0f               // 里程计 x 轴到导航世界坐标的方向系数
+#define CHASSIS_NAV_ODOM_Y_SIGN           1.0f               // 里程计 y 轴到导航世界坐标的方向系数
+#define CHASSIS_NAV_ODOM_YAW_SIGN         1.0f               // 里程计 yaw 到导航逆时针正方向的方向系数
+#define CHASSIS_NAV_ODOM_YAW_OFFSET_DEG   0.0f               // 里程计 yaw 到导航世界坐标的零点偏置，单位 deg
+
 /* ========================= 底盘量纲换算 ========================= */
 #define CHASSIS_CURRENT_CMD_FULL_SCALE    16384.0f           // 3508 电流命令满量程，单位 电流命令计数
 #define CHASSIS_CURRENT_FULL_SCALE_A      20.0f              // 3508 电流满量程，单位 A
@@ -307,21 +337,20 @@ extern "C" {
 #define M3505_MOTOR_SPEED_PID_MAX_OUT     16000.0f           // 底盘 3508 电流输出绝对限幅，单位 电流命令计数
 
 /* ========================= 底盘 yaw 控制 ========================= */
-#define CHASSIS_ANGLE_PD_KP               25.0f               // 底盘角度 PD 比例系数，单位 (rad/s)/rad
-#define CHASSIS_ANGLE_PD_KD               4.80f              // 底盘角度 PD 微分系数
+#define CHASSIS_ANGLE_PD_KP               20.0f               // 底盘角度 PD 比例系数，单位 (rad/s)/rad
+#define CHASSIS_ANGLE_PD_KD               6.0f               // 底盘角速度差放大系数，抑制跟随速度反馈波动
 #define CHASSIS_ANGLE_PD_DEADBAND         0.02f              // 底盘角度 PD 误差死区，单位 rad
 #define CHASSIS_ANGLE_PD_MAX_OUT          8.0f               // 底盘角度 PD 输出限幅，单位 rad/s
-#define CHASSIS_WZ_SPEED_PI_KP            0.9f               // 底盘整车 wz 速度 PI 比例系数
-#define CHASSIS_WZ_SPEED_PI_KI            4.0f               // 底盘整车 wz 速度 PI 积分系数，单位 1/s
+#define CHASSIS_WZ_SPEED_PI_KP            0.3f               // 旋转目标规划后的整车速度修正比例系数
+#define CHASSIS_WZ_SPEED_PI_KI            1.0f               // 旋转目标规划后的整车速度修正积分系数，单位 1/s
 #define CHASSIS_WZ_SPEED_PI_MAX_OUT       4.0f               // 底盘整车 wz 速度 PI 修正限幅，单位 rad/s
 #define CHASSIS_WZ_SPEED_PI_MAX_IOUT      2.0f               // 底盘整车 wz 速度 PI 积分限幅，单位 rad/s
-#define CHASSIS_YAW_RATE_FILTER_TAU       0.001f              // 底盘 yaw 角速度低通时间常数，单位 s
+#define CHASSIS_YAW_RATE_FILTER_TAU       0.005f             // 底盘目标与反馈角速度低通时间常数，单位 s
 #define CHASSIS_WHEEL_SPEED_FILTER_TAU    0.001f             // 底盘轮速低通时间常数，单位 s
 #define CHASSIS_WZ_OUTPUT_DEADBAND        0.1f              // 跟随模式 wz 输出死区，单位 rad/s
 #define CHASSIS_YAW_RATE_FEEDBACK_SIGN    1.0f              // 底盘 yaw 陀螺仪角速度反馈方向系数
 #define GIMBAL_YAW_FEEDBACK_SIGN          (-1.0f)           // 大 yaw 方向系数：顺时针负、逆时针正
 #define CHASSIS_GIMBAL_YAW_FEEDBACK_SIGN  (-1.0f)          // 底盘跟随使用的大 yaw 相对角方向系数
-
 /* ========================= 底盘整车前馈与速度制动补偿 ========================= */
 #define ROBOT_MASS                        16.0f               // 整车质量，单位 kg
 #define CHASSIS_BODY_FF_YAW_INERTIA_KGM2  0.21f              // 底盘 yaw 轴转动惯量前馈参数，单位 kg*m^2
