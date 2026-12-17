@@ -19,6 +19,7 @@
 /* CAN2：拨弹、pitch、roll MIT 与小 yaw GM6020。 */
 #define DM_STRUM_CAN_ID                     0x01U
 #define DM_STRUM_MASTER_ID                  0x51U
+#define SHOOT_STRUM_DIRECTION             -1.0f        // 拨弹方向符号
 #define DM_PIT_CAN_ID                       0x03U
 #define DM_PIT_MASTER_ID                    0x53U
 #define DM_ROLL_CAN_ID                      0x04U
@@ -31,6 +32,7 @@
 #define GIMBAL_SMALL_YAW_DJI_INDEX          3U
 
 /* CAN3：三路 M2006/C610 摩擦轮。 */
+#define SHOOT_FRICTION_CMD_ID 0x200U
 #define CAN_FRIC1_ID                        0x201U
 #define CAN_FRIC2_ID                        0x202U
 #define CAN_FRIC3_ID                        0x203U
@@ -51,5 +53,19 @@
 #define CHASSIS_WHEEL_206_DIRECTION        -1.0f
 #define CHASSIS_WHEEL_207_DIRECTION        -1.0f
 #define CHASSIS_WHEEL_208_DIRECTION         1.0f
+
+/* 发射输入通道与摩擦轮安装方向。 */
+#ifndef SHOOT_RC_MODE_CHANNEL
+#define SHOOT_RC_MODE_CHANNEL 1           // 遥控器射击模式通道
+#endif
+#ifndef SHOOT_FRIC1_DIRECTION
+#define SHOOT_FRIC1_DIRECTION 1          // fric1 实际安装方向
+#endif
+#ifndef SHOOT_FRIC2_DIRECTION
+#define SHOOT_FRIC2_DIRECTION 1           // fric2 实际安装方向
+#endif
+#ifndef SHOOT_FRIC3_DIRECTION
+#define SHOOT_FRIC3_DIRECTION 1           // fric3 实际安装方向
+#endif
 
 #endif /* ROBOT_MAP_H */

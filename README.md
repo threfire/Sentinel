@@ -475,11 +475,12 @@ W25Q64 驱动接口：
 
 ### 主要参数文件
 
-- `User/APP_Support/common/robot_param.h`：机器人模式、电容开关、CAN ID、通道映射、云台 PID、底盘几何、底盘速度规划、底盘制动、MIT 电机 ID、发射公共参数。
+- `User/APP_Support/common/robot_map.h`：电机 CAN ID、反馈槽位、发射输入通道和安装方向。
+- `User/APP_Support/common/robot_param.h`：机器人模式、电容开关、云台 PID、底盘几何、速度规划、制动，以及拨弹、摩擦轮控制、掉速补偿和热量模型参数。
 - `User/APP/chassis_task.h`：底盘控制结构体、底盘模式枚举、任务接口和弱接口声明。
 - `User/APP/gimbal_task.h`：云台控制结构体、云台电机状态、PID 接口和任务接口声明。
 - `User/APP/service_task.h`：服务任务周期、启动延时和 `service_control_t`。
-- `User/APP_Support/shoot/shoot_task.h`：摩擦轮目标转速、电流限制、ADRC 参数、拨弹 PID、开火检测字段、热量模型参数。
+- `User/APP_Support/shoot/shoot_task.h`：发射模式、摩擦轮状态、开火检测与热量状态字段，以及发射模块接口。
 - `User/Devices/w25q64.h`：W25Q64 命令、容量、JEDEC ID、错误码和 OSPI 读写接口。
 - `User/APP/light_task.h`：灯珠数量、帧长度、灯板任务周期、灯位映射和灯效状态结构。
 - `User/Communication/example/device/comm_app_config.h`：通信任务栈、优先级、通道 ID、USB 枚举超时和主机命令注入通道映射。
