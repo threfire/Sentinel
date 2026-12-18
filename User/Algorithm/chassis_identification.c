@@ -1,4 +1,11 @@
+/**
+ * @file chassis_identification.c
+ * @brief 四轮反馈积分辨识和双扇区参数存储。
+ * @note 估计器和窗口方法来自 LYHrmer/gimbal-lqr-eso 的 experimental/online_rls
+ *       （22d8d3a），许可见 rls_shadow.LICENSE。估计值只供观察和保存。
+ */
 #include "chassis_identification.h"
+#include "rls_shadow.h"
 #include "w25q64.h"
 #include "robot_param.h"
 #include "FreeRTOS.h"
@@ -12,7 +19,11 @@
 #define CHASSIS_ID_SLOT1_ADDR       0x7FF000U
 #define CHASSIS_ID_MAGIC            0x43494431U
 #define CHASSIS_ID_VERSION          1U
-#define CHASSIS_ID_LAMBDA           0.9995f
+#define CHASSIS_ID_WINDOW_MS        20U     /* 单个积分窗口时长 */
+#define CHASSIS_ID_HISTORY          100U    /* 激励检查使用的最近窗口数 */
+#define CHASSIS_ID_PUBLISH_COUNT    50U     /* 各轮累计接受约 1 s 数据 */
+#define CHASSIS_ID_CURRENT_SCALE    1000.0f /* 电流计数归一化基准 */
+#define CHASSIS_ID_GAIN_SCALE       10000.0f /* 速度和加速度基准分别为 0.1 m/s、0.1 m/s² */
 #define CHASSIS_ID_EXCITATION_SPEED 0.12f
 #define CHASSIS_ID_EXCITATION_PERIOD_MS 5000U
 #define CHASSIS_ID_SAVE_INTERVAL_MS 30000U
@@ -28,11 +39,17 @@ typedef struct
 
 typedef struct
 {
-	fp32 theta[3];
-	fp32 covariance[3][3];
-	fp32 last_speed;
-	uint16_t samples;
-	uint8_t initialized;
+	RlsShadow estimator;
+	fp32 history[CHASSIS_ID_HISTORY][3];
+	uint8_t index;
+	uint8_t count;
+	uint8_t accepted;
+	uint8_t started;
+	uint32_t last_tick;
+	uint32_t elapsed_ms;
+	fp32 start_speed;
+	fp32 last[3];     /* 上一帧速度、摩擦方向、反馈电流 */
+	fp32 integral[3]; /* 三项按毫秒做梯形积分 */
 } chassis_id_rls_t;
 
 volatile uint8_t chassis_identification_enable = 0U;
@@ -141,109 +158,147 @@ void chassis_identification_init(void)
 		saved_params_valid = 1U;
 		record_sequence = selected->sequence;
 		active_slot = (selected == &record0) ? CHASSIS_ID_SLOT0_ADDR : CHASSIS_ID_SLOT1_ADDR;
-		for (i = 0U; i < 4U; i++)
-		{
-			rls[i].theta[0] = selected->params.accel_gain[i];
-			rls[i].theta[1] = selected->params.speed_gain[i];
-			rls[i].theta[2] = selected->params.friction[i];
-		}
 	}
-	else
+	for (i = 0U; i < 4U; i++)
 	{
-		for (i = 0U; i < 4U; i++)
+		/* 归一化后参数限值仍对应原存储格式的 ±20000、±20000、±16000。 */
+		RlsShadowConfig config = {
+			.dimension = 3U,
+			.forgetting_factor = 0.99005f, /* 原每毫秒 0.9995，折算到 20 ms */
+			.covariance_initial = 1000.0f,
+			.covariance_max = 1.0e6f,
+			.innovation_limit = 12.0f,
+			.theta_initial = {100.0f / CHASSIS_ID_GAIN_SCALE, CHASSIS_FF_VISCOUS_GAIN / CHASSIS_ID_GAIN_SCALE,
+			                  CHASSIS_FF_STATIC_CURRENT / CHASSIS_ID_CURRENT_SCALE},
+			.theta_min = {-2.0f, -2.0f, -16.0f},
+			.theta_max = { 2.0f,  2.0f,  16.0f}
+		};
+		if (saved_params_valid != 0U)
 		{
-			rls[i].theta[0] = 100.0f;
-			rls[i].theta[1] = 0.1f;
-			rls[i].theta[2] = 40.0f;
+			config.theta_initial[0] = saved_params.accel_gain[i] / CHASSIS_ID_GAIN_SCALE;
+			config.theta_initial[1] = saved_params.speed_gain[i] / CHASSIS_ID_GAIN_SCALE;
+			config.theta_initial[2] = saved_params.friction[i] / CHASSIS_ID_CURRENT_SCALE;
 		}
+		rls_shadow_init(&rls[i].estimator, &config);
 	}
 	last_save_tick = HAL_GetTick();
 }
 
-static void chassis_id_rls_update(chassis_id_rls_t *state, const fp32 x[3], fp32 y)
+/** @brief 检查近期加速度、速度和摩擦方向能否独立辨识三个系数。 */
+static uint8_t chassis_id_excited(chassis_id_rls_t *state, const fp32 phi[3])
 {
-	fp32 px[3] = {0.0f};
-	fp32 denominator = CHASSIS_ID_LAMBDA;
-	fp32 gain[3];
-	fp32 error;
-	fp32 next_covariance[3][3];
+	fp32 aa = 0.0f, av = 0.0f, af = 0.0f, vv = 0.0f, vf = 0.0f, ff = 0.0f;
+	fp32 threshold;
 	uint8_t i;
-	uint8_t j;
-	uint8_t k;
 
-	for (i = 0U; i < 3U; i++)
+	memcpy(state->history[state->index], phi, sizeof(state->history[0]));
+	state->index = (state->index + 1U) % CHASSIS_ID_HISTORY;
+	if (state->count < CHASSIS_ID_HISTORY) state->count++;
+	if (state->count < CHASSIS_ID_HISTORY) return 0U;
+
+	/* 每窗重算对称信息矩阵，避免长期滚动加减积累舍入误差。 */
+	for (i = 0U; i < CHASSIS_ID_HISTORY; i++)
 	{
-		for (j = 0U; j < 3U; j++) px[i] += state->covariance[i][j] * x[j];
-		denominator += x[i] * px[i];
+		const fp32 *x = state->history[i];
+		aa += x[0] * x[0];
+		av += x[0] * x[1];
+		af += x[0] * x[2];
+		vv += x[1] * x[1];
+		vf += x[1] * x[2];
+		ff += x[2] * x[2];
 	}
-	if (denominator < 0.000001f) return;
-	for (i = 0U; i < 3U; i++) gain[i] = px[i] / denominator;
-	error = y - (state->theta[0] * x[0] + state->theta[1] * x[1] + state->theta[2] * x[2]);
-	for (i = 0U; i < 3U; i++) state->theta[i] += gain[i] * error;
-	for (i = 0U; i < 3U; i++)
-	{
-		for (j = 0U; j < 3U; j++)
-		{
-			fp32 value = state->covariance[i][j];
-			for (k = 0U; k < 3U; k++) value -= gain[i] * x[k] * state->covariance[k][j];
-			next_covariance[i][j] = value / CHASSIS_ID_LAMBDA;
-		}
-	}
-	memcpy(state->covariance, next_covariance, sizeof(next_covariance));
+	/* 用迹约束最大特征值，检查扣除阈值后的三个顺序主子式均为正。 */
+	threshold = fmaxf(0.002f * CHASSIS_ID_HISTORY, (aa + vv + ff) * 0.0001f);
+	aa -= threshold;
+	vv -= threshold;
+	ff -= threshold;
+	return (aa > 0.0f) && (aa * vv > av * av) &&
+	       (aa * (vv * ff - vf * vf) - av * (av * ff - af * vf) + af * (av * vf - af * vv) > 0.0f);
 }
 
-void chassis_identification_update(uint8_t motor, fp32 speed_set, fp32 speed_fdb, fp32 current_cmd)
+/** @brief 四轮均有足够新样本时，按原电流计数单位发布一组参数。 */
+static void chassis_id_publish(void)
+{
+	uint8_t i;
+
+	for (i = 0U; i < 4U; i++)
+	{
+		if (rls[i].accepted < CHASSIS_ID_PUBLISH_COUNT) return;
+	}
+	taskENTER_CRITICAL();
+	for (i = 0U; i < 4U; i++)
+	{
+		const fp32 *theta = rls[i].estimator.theta;
+		chassis_identification_params.accel_gain[i] = theta[0] * CHASSIS_ID_GAIN_SCALE;
+		chassis_identification_params.speed_gain[i] = theta[1] * CHASSIS_ID_GAIN_SCALE;
+		chassis_identification_params.friction[i] = theta[2] * CHASSIS_ID_CURRENT_SCALE;
+		rls[i].accepted = 0U;
+	}
+	chassis_identification_params.valid = 1U;
+	save_pending = chassis_id_params_changed(&chassis_identification_params);
+	taskEXIT_CRITICAL();
+}
+
+void chassis_identification_update(uint8_t motor, fp32 speed_set, fp32 speed_fdb,
+                                   fp32 current_fdb, uint32_t tick_ms)
 {
 	chassis_id_rls_t *state;
-	fp32 accel;
-	fp32 regressor[3];
+	fp32 sample[3], phi[3], current, accel;
+	uint32_t dt;
+	uint8_t i;
 
 	if ((chassis_identification_enable == 0U) || (motor >= 4U)) return;
 	state = &rls[motor];
-	if (state->initialized == 0U)
+	dt = tick_ms - state->last_tick;
+	if ((state->started != 0U) && (dt == 0U)) return;
+	if (!isfinite(speed_set) || !isfinite(speed_fdb) || !isfinite(current_fdb) ||
+	    (fabsf(speed_set - speed_fdb) > 0.04f) || (fabsf(current_fdb) > 12000.0f))
 	{
-		uint8_t i;
-		uint8_t j;
-		for (i = 0U; i < 3U; i++)
-		{
-			for (j = 0U; j < 3U; j++) state->covariance[i][j] = (i == j) ? 1000.0f : 0.0f;
-		}
-		state->last_speed = speed_set;
-		state->initialized = 1U;
+		state->started = 0U;
 		return;
 	}
-	accel = (speed_set - state->last_speed) / CHASSIS_CONTROL_TIME;
-	state->last_speed = speed_set;
-	if ((fabsf(speed_set) < 0.04f) || (fabsf(speed_set - speed_fdb) > 0.04f) ||
-		(fabsf(accel) > 20.0f) || (fabsf(current_cmd) > 12000.0f)) return;
-	regressor[0] = accel;
-	regressor[1] = speed_set;
-	regressor[2] = tanhf(speed_set / 0.05f);
-	chassis_id_rls_update(state, regressor, current_cmd);
-	if (state->samples < 65535U) state->samples++;
-	if (state->samples >= 1000U)
+
+	sample[0] = speed_fdb;
+	sample[1] = tanhf(speed_fdb / CHASSIS_FF_STATIC_SPEED_EPS);
+	sample[2] = current_fdb;
+	state->last_tick = tick_ms;
+	/* 反馈间隔超过两个控制周期时重新起窗，长时间中断后重新检查激励。 */
+	if ((state->started == 0U) || (dt > 2U * CHASSIS_CONTROL_TIME_MS))
 	{
-		uint8_t i;
-		for (i = 0U; i < 4U; i++)
+		if (dt > CHASSIS_ID_WINDOW_MS)
 		{
-			if (rls[i].samples < 1000U) return;
+			state->count = 0U;
+			state->accepted = 0U;
 		}
-		for (i = 0U; i < 4U; i++)
-		{
-			if ((fabsf(rls[i].theta[0]) > 20000.0f) || (fabsf(rls[i].theta[1]) > 20000.0f) ||
-				(fabsf(rls[i].theta[2]) > 16000.0f)) return;
-		}
-		taskENTER_CRITICAL();
-		for (i = 0U; i < 4U; i++)
-		{
-			chassis_identification_params.accel_gain[i] = rls[i].theta[0];
-			chassis_identification_params.speed_gain[i] = rls[i].theta[1];
-			chassis_identification_params.friction[i] = rls[i].theta[2];
-		}
-		chassis_identification_params.valid = 1U;
-		if (chassis_id_params_changed(&chassis_identification_params) != 0U) save_pending = 1U;
-		taskEXIT_CRITICAL();
+		state->started = 1U;
+		state->start_speed = speed_fdb;
+		state->elapsed_ms = 0U;
+		memset(state->integral, 0, sizeof(state->integral));
+		memcpy(state->last, sample, sizeof(sample));
+		return;
 	}
+	for (i = 0U; i < 3U; i++)
+	{
+		state->integral[i] += 0.5f * (state->last[i] + sample[i]) * (fp32)dt;
+		state->last[i] = sample[i];
+	}
+	state->elapsed_ms += dt;
+	if (state->elapsed_ms < CHASSIS_ID_WINDOW_MS) return;
+
+	/* 对电流模型积分后除以窗口时长，速度差按毫秒换算为 m/s²。 */
+	accel = (speed_fdb - state->start_speed) * 1000.0f / (fp32)state->elapsed_ms;
+	phi[0] = accel * (CHASSIS_ID_GAIN_SCALE / CHASSIS_ID_CURRENT_SCALE);
+	phi[1] = state->integral[0] / (fp32)state->elapsed_ms * (CHASSIS_ID_GAIN_SCALE / CHASSIS_ID_CURRENT_SCALE);
+	phi[2] = state->integral[1] / (fp32)state->elapsed_ms;
+	current = state->integral[2] / (fp32)state->elapsed_ms / CHASSIS_ID_CURRENT_SCALE;
+	state->start_speed = speed_fdb;
+	state->elapsed_ms = 0U;
+	memset(state->integral, 0, sizeof(state->integral));
+
+	if (fabsf(accel) > 20.0f) return;
+	if (rls_shadow_update(&state->estimator, phi, current, 1, chassis_id_excited(state, phi)) != RLS_SHADOW_OK) return;
+	if (state->accepted < CHASSIS_ID_PUBLISH_COUNT) state->accepted++;
+	chassis_id_publish();
 }
 
 fp32 chassis_identification_excitation(uint32_t tick_ms)
@@ -258,7 +313,6 @@ void chassis_identification_service(void)
 	chassis_id_record_t verify;
 	uint32_t target_slot;
 	uint32_t now = HAL_GetTick();
-	uint8_t i;
 
 	if ((save_pending == 0U) || ((uint32_t)(now - last_save_tick) < CHASSIS_ID_SAVE_INTERVAL_MS)) return;
 	taskENTER_CRITICAL();
@@ -297,5 +351,4 @@ void chassis_identification_service(void)
 	saved_params_valid = 1U;
 	taskEXIT_CRITICAL();
 	last_save_tick = now;
-	for (i = 0U; i < 4U; i++) rls[i].samples = 0U;
 }

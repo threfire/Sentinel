@@ -12,6 +12,8 @@
 #include "chassis_navigation.h"
 #include "chassis_power_control.h"
 #include "Omni_chassis.h"
+#include "FreeRTOS.h"
+#include "task.h"
 #include "cmsis_os.h"
 #include "detect_task.h"
 #include "imu_interface.h"
@@ -339,6 +341,17 @@ __attribute__((used)) void chassis_set_contorl(chassis_move_t *chassis_move_cont
 		chassis_move_control->motion.vx_set = chassis_identification_excitation(HAL_GetTick());
 		chassis_move_control->motion.vy_set = 0.0f;
 		chassis_move_control->motion.wz_set = 0.0f;
+		for (uint8_t i = 0U; i < 4U; i++)
+		{
+			const chassis_motor_t *wheel = &chassis_move_control->chassis_3508[i];
+			motor_measure_t sample;
+			/* 同一帧的轮速、电流和时间戳配对，目标取上一周期已下发的轮速。 */
+			taskENTER_CRITICAL();
+			sample = *wheel->chassis_motor_measure;
+			taskEXIT_CRITICAL();
+			chassis_identification_update(i, wheel->speed_set, sample.speed_rpm / MPS_to_RPM,
+			                             sample.given_current, sample.last_fdb_time);
+		}
 	}
 }
 

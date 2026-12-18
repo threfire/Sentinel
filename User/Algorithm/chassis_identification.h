@@ -19,7 +19,9 @@ extern volatile uint8_t chassis_identification_enable;
 extern chassis_identification_params_t chassis_identification_params;
 
 void chassis_identification_init(void);
-void chassis_identification_update(uint8_t motor, fp32 speed_set, fp32 speed_fdb, fp32 current_cmd);
+/** @brief 输入单轮目标和实测速度（m/s）、反馈电流计数及反馈接收时间（ms）。 */
+void chassis_identification_update(uint8_t motor, fp32 speed_set, fp32 speed_fdb,
+                                   fp32 current_fdb, uint32_t tick_ms);
 fp32 chassis_identification_excitation(uint32_t tick_ms);
 void chassis_identification_service(void);
 

@@ -640,6 +640,12 @@ cd .\User\Communication\example\host
 
 当前外部 Flash 链路由 `Core/Src/main.c` 初始化 OCTOSPI2，再调用 `OSPI_W25Qxx_Init()` 校验 W25Q64 ID；底盘辨识参数由 `chassis_identification` 模块写入独立扇区。
 
+四轮辨识沿用 [LYHrmer/gimbal-lqr-eso 的在线递推最小二乘算法](https://github.com/LYHrmer/gimbal-lqr-eso/tree/22d8d3a4a0e6e42c45ec1f1d4894e45e89aad9ff/experimental/online_rls)，用同一帧轮速和电流反馈按 20 ms 窗口更新估计值。上电后 `chassis_identification_enable` 默认为 0。置 1 后，底盘在线且允许运动时会沿车体 X 轴往复运动，目标速度峰值 0.12 m/s，周期 5 s。置 0 后恢复当前模式的运动指令。
+
+每轮用最近 100 个窗口检查速度和加速度变化是否足以区分三个参数。四轮各接受 50 个新窗口后，`chassis_identification_params` 同步更新加速度系数 `accel_gain`、速度系数 `speed_gain` 和摩擦电流 `friction`。参数达到保存阈值时，服务任务按最短 30 s 间隔写入外部存储器。`valid = 1` 表示已有本次估计或上电恢复的参数，结果仅供观察和保存。
+
+云台和摩擦轮辨识复用同一 `rls_shadow` 递推最小二乘估计器，源码许可见 `User/Algorithm/rls_shadow.LICENSE`。`gimbal_identification_enable` 与 `friction_identification_enable` 默认为 0，可在调试器中置 1 开始观察现有运行数据。结果分别保存在 `gimbal_identification[4]` 和 `friction_identification[3]` 的 `params` 字段中，`valid` 表示估计通过样本数、参数符号和信息量检查。俯仰轴扣除当前重力补偿力矩，横滚轴同时估计重力正弦和余弦项，摩擦轮仅使用空载运行反馈。结果不接入控制输出，也不写入 Flash。
+
 OCTOSPI2、GPIO、时钟树、DMA、NVIC、USB、FDCAN、UART、SPI、TIM 和 FreeRTOS 属于 CubeMX 管理项。调整这些项时先给出 CubeMX 路径、建议值和生成代码后的影响文件，再通过 CubeMX 生成工程。
 
 ## 底盘动力学前馈与急停制动说明

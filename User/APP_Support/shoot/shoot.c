@@ -11,12 +11,16 @@
 #include "fdcan.h"
 #include "gimbal_behaviour.h"
 #include "detect_task.h"
+#include "FreeRTOS.h"
+#include "task.h"
 
 #if (ROBOT_FRICTION == ROBOT_FRICTION_3508)
 
 extern motor_measure_t DJI_MOTOR_MEASURE[8];
 
 shoot_task_control_t shoot_task_control;
+volatile uint8_t friction_identification_enable = 0U;
+motor_identification_t friction_identification[3];
 
 static void shoot_task_init_control(shoot_task_control_t *control);
 static void shoot_task_set_mode(shoot_task_control_t *control);
@@ -77,6 +81,36 @@ __attribute__((used)) void shoot_init(void)
     shoot_task_init_control(&shoot_task_control);
 }
 
+/** @brief 仅用空载反馈辨识，转速和输入轴力矩统一到各轮安装方向。 */
+static void shoot_identify_friction(const shoot_task_control_t *control)
+{
+    const shoot_task_motor_t *motors[] = {&control->fric1, &control->fric2, &control->fric3};
+    const bool ready = control->mode == SHOOT_TASK_READY_FRIC && control->friction_online &&
+                       control->friction_feedback_ready && !control->fire_detect_active &&
+                       !control->fire_detect_latched && !control->bullet_speed_est_active &&
+                       MIT_MOTOR_MEASURE[SHOOT_STRUM_MIT_INDEX].set.VEL == 0.0f;
+    uint8_t i;
+
+    for (i = 0U; i < 3U; i++)
+    {
+        const shoot_task_motor_t *motor = motors[i];
+        motor_measure_t sample;
+        float current_a;
+        if (!ready || motor->ff_cooldown_ticks || motor->ff_ticks)
+        {
+            friction_identification[i].started = 0U;
+            continue;
+        }
+        taskENTER_CRITICAL();
+        sample = *motor->measure;
+        taskEXIT_CRITICAL();
+        current_a = shoot_task_feedback_cmd_to_current_a(sample.given_current) * motor->direction;
+        motor_identification_update(&friction_identification[i], MOTOR_ID_FRICTION, sample.last_fdb_time,
+                                    sample.speed_rpm * motor->direction * (2.0f * PI / 60.0f),
+                                    shoot_task_current_a_to_input_torque_nm(current_a), 0.0f);
+    }
+}
+
 /**
   * @brief          发射控制周期入口
   * @note           STOP 无力模式直接零输出；READY 模式按在线状态进入摩擦轮和拨弹控制。
@@ -101,6 +135,7 @@ __attribute__((used)) void shoot_control_loop(void)
 
     shoot_task_control.last_mode = shoot_task_control.mode;
     shoot_task_send_cmd(&shoot_task_control);
+    if (friction_identification_enable) shoot_identify_friction(&shoot_task_control);
 }
 
 

@@ -7,6 +7,12 @@
 #define GIMBAL_CONTROL_H
 
 #include "gimbal_task.h"
+#include "motor_identification.h"
+
+/** @brief 置 1 观察四轴现有运动，置 0 暂停辨识。 */
+extern volatile uint8_t gimbal_identification_enable;
+/** @brief 按 gimbal_axis_e 顺序保存大 yaw、小 yaw、pitch、roll 的辨识结果。 */
+extern motor_identification_t gimbal_identification[4];
 
 /**
   * @brief          初始化云台控制结构体

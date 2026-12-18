@@ -1722,6 +1722,26 @@
               <FilePath>..\User\Algorithm\chassis_identification.h</FilePath>
             </File>
             <File>
+              <FileName>rls_shadow.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\User\Algorithm\rls_shadow.c</FilePath>
+            </File>
+            <File>
+              <FileName>rls_shadow.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\User\Algorithm\rls_shadow.h</FilePath>
+            </File>
+            <File>
+              <FileName>motor_identification.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\User\Algorithm\motor_identification.c</FilePath>
+            </File>
+            <File>
+              <FileName>motor_identification.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\User\Algorithm\motor_identification.h</FilePath>
+            </File>
+            <File>
               <FileName>kalman_filter.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\User\Algorithm\kalman_filter.c</FilePath>

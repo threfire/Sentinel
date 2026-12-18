@@ -8,7 +8,6 @@
 #include "chassis_behaviour.h"
 #include "chassis_calculate.h"
 #include "chassis_control.h"
-#include "chassis_identification.h"
 #include "chassis_power_control.h"
 #include "Omni_chassis.h"
 #include "cmsis_os.h"
@@ -654,8 +653,6 @@ static fp32 Model_Based_Control(uint8_t motor_idx, fp32 set_speed, fp32 ref_spee
 	}
 
 	chassis_move.motor_control.model_last_speed_set[motor_idx] = set_speed;
-	chassis_identification_update(motor_idx, set_speed, ref_speed,
-		(chassis_move.chassis_3508[motor_idx].given_current_a / CHASSIS_CURRENT_CMD_TO_A) - chassis_move.motor_speed_pid[motor_idx].out);
 
 	I_accel = chassis_move.feedforward.body_ff_current[motor_idx];
 	if (zero_speed_target == 0u)

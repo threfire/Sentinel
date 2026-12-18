@@ -10,6 +10,8 @@
 #include "detect_task.h"
 #include "robot_param.h"
 #include "user_lib.h"
+#include "FreeRTOS.h"
+#include "task.h"
 #include <string.h>
 
 #if (ROBOT_GIMBAL == ROBOT_GIMBAL_YAW_PITCH_DIRECT)
@@ -17,6 +19,8 @@
 float yaw_can_set_current = 0.0f;
 float pitch_can_set_current = 0.0f;
 int16_t shoot_can_set_current = 0;
+volatile uint8_t gimbal_identification_enable = 0U;
+motor_identification_t gimbal_identification[4];
 
 typedef enum
 {
@@ -244,6 +248,62 @@ __attribute__((used)) void gimbal_mode_change_control_transit(gimbal_control_t *
     gimbal_motor_mode_transit(&control->roll);
 }
 
+/** @brief 采集同帧角速度和负载，俯仰轴按控制坐标扣除重力补偿。 */
+static void gimbal_identify_axis(gimbal_control_t *control, const gimbal_motor_t *motor)
+{
+    motor_identification_t *id = &gimbal_identification[motor->axis];
+    const MITMeasure_t *measure;
+    uint32_t tick;
+    float speed, torque, angle;
+    int state;
+
+    if (!motor->control_allowed || !motor->feedback_ready || motor->mode == GIMBAL_MOTOR_RAW)
+    {
+        id->started = 0U;
+        return;
+    }
+    if (motor->axis == GIMBAL_AXIS_SMALL_YAW)
+    {
+        motor_measure_t sample;
+        taskENTER_CRITICAL();
+        sample = DJI_MOTOR_MEASURE[GIMBAL_SMALL_YAW_DJI_INDEX];
+        taskEXIT_CRITICAL();
+        /* GM6020 反馈比例待标定，保留反馈计数。 */
+        motor_identification_update(id, MOTOR_ID_SMALL_YAW, sample.last_fdb_time,
+                                    sample.speed_rpm * (2.0f * GIMBAL_PI / 60.0f), sample.given_current, 0.0f);
+        return;
+    }
+
+    measure = &MIT_MOTOR_MEASURE[motor->axis == GIMBAL_AXIS_YAW ? GIMBAL_YAW_MIT_INDEX :
+                                (motor->axis == GIMBAL_AXIS_PITCH ? GIMBAL_PITCH_MIT_INDEX : GIMBAL_ROLL_MIT_INDEX)];
+    taskENTER_CRITICAL();
+    tick = measure->fdb.last_fdb_time;
+    speed = measure->fdb.vel;
+    torque = measure->fdb.tor;
+    angle = measure->fdb.pos;
+    state = measure->fdb.state;
+    taskEXIT_CRITICAL();
+    if (state != 1 || torque <= T_MIN || torque >= T_MAX || speed <= V_MIN || speed >= V_MAX)
+    {
+        id->started = 0U;
+        return;
+    }
+    if (motor->axis == GIMBAL_AXIS_PITCH)
+    {
+        gravity_comp_t *comp = &control->gimbal_pitch_gravity_comp;
+        angle = PITCH_FEEDBACK_SIGN * angle + PITCH_FEEDBACK_OFFSET_RAD;
+        speed *= PITCH_FEEDBACK_SIGN;
+        torque = PITCH_FEEDBACK_SIGN * torque - gravity_comp_calc_torque(comp, angle) * comp->output_scale;
+    }
+    else if (motor->axis == GIMBAL_AXIS_YAW)
+    {
+        speed *= GIMBAL_YAW_FEEDBACK_SIGN;
+        torque *= GIMBAL_YAW_FEEDBACK_SIGN;
+    }
+    motor_identification_update(id, motor->axis == GIMBAL_AXIS_ROLL ? MOTOR_ID_ROLL : MOTOR_ID_GIMBAL,
+                                tick, speed, torque, angle);
+}
+
 /** @brief 依次更新四轴反馈，完成零点、方向和单位转换。 */
 __attribute__((used)) void gimbal_feedback_update(gimbal_control_t *control)
 {
@@ -255,6 +315,13 @@ __attribute__((used)) void gimbal_feedback_update(gimbal_control_t *control)
     gimbal_motor_feedback_update(&control->small_yaw.motor, control);
     gimbal_motor_feedback_update(&control->gimbal_pitch_motor, control);
     gimbal_motor_feedback_update(&control->roll, control);
+    if (gimbal_identification_enable)
+    {
+        gimbal_identify_axis(control, &control->gimbal_yaw_motor);
+        gimbal_identify_axis(control, &control->small_yaw.motor);
+        gimbal_identify_axis(control, &control->gimbal_pitch_motor);
+        gimbal_identify_axis(control, &control->roll);
+    }
 }
 
 /** @brief 根据行为输入，按四轴模式设置本周期目标。 */
