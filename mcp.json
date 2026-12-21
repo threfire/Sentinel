@@ -1,0 +1,10 @@
+{
+    "mcpServers":  {
+                       "chipview":  {
+                                        "command":  "C:\\Users\\huang\\Desktop\\ChipView\\dist\\ChipView.exe",
+                                        "args":  [
+                                                     "--mcp"
+                                                 ]
+                                    }
+                   }
+}

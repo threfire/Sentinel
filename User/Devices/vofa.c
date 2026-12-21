@@ -261,7 +261,7 @@ void VOFA_SendGimbalStrum(void)
     /* ch0 位置反馈(rad)，ch1 目标速度(rad/s)，ch2 速度反馈(rad/s)
      * ch3 目标力矩(N*m)，ch4 力矩反馈(N*m)，ch5 电机温度(°C) */
     VOFA_Send6(strum->fdb.pos,
-               strum->set.VEL,
+               shoot_task_control.strum.speed_set_rad_s,
                strum->fdb.vel,
                strum->set.TOR,
                strum->fdb.tor,

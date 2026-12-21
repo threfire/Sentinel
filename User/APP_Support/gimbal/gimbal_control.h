@@ -13,7 +13,6 @@
 extern volatile uint8_t gimbal_identification_enable;
 /** @brief 按 gimbal_axis_e 顺序保存大 yaw、小 yaw、pitch、roll 的辨识结果。 */
 extern motor_identification_t gimbal_identification[4];
-
 /**
   * @brief          初始化云台控制结构体
   * @retval         none

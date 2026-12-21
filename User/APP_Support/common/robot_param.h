@@ -83,7 +83,7 @@ extern "C" {
 #define GIMBAL_PITCH_STATIC_FRICTION_FILTER_ALPHA 0.1f
 
 /* pitch 自瞄目标规划与反馈时效 */
-#define GIMBAL_AUTO_AIM_PITCH_KP            30.0f    // 目标角误差到规划速度的增益，1/s
+#define GIMBAL_AUTO_AIM_PITCH_KP            20.0f    // 目标角误差到规划速度的增益，1/s
 #define GIMBAL_AUTO_AIM_PITCH_MAX_SPEED     (960.0f * GIMBAL_PI / 180.0f) // 规划速度上限，rad/s
 #define GIMBAL_AUTO_AIM_PITCH_MAX_ACCEL     (6200.0f * GIMBAL_PI / 180.0f) // 规划加速度上限，rad/s^2
 #define GIMBAL_AUTO_AIM_YAW_HANDOFF_KP      2.0f    // 大 yaw 接管小 yaw 超限目标的比例增益，1/s
@@ -95,7 +95,7 @@ extern "C" {
 
 /* 小 yaw GM6020 双环 PID 与电流限幅 */
 #define SMALL_YAW_6020_CURRENT_LIMIT_A    3.0f
-#define SMALL_YAW_ANGLE_PID_KP            7.60f
+#define SMALL_YAW_ANGLE_PID_KP            8.60f
 #define SMALL_YAW_ANGLE_PID_KI            0.0f
 #define SMALL_YAW_ANGLE_PID_KD            0.1f
 #define SMALL_YAW_ANGLE_PID_MAX_OUT       2.0f
@@ -163,191 +163,79 @@ extern "C" {
 #define SHOOT_STRUM_LONG_PRESS_MS          500U        // 长按判定时间，单位 ms
 #define SHOOT_STRUM_FDB_TIMEOUT            100U        // 拨弹反馈超时，单位 ms
 #ifndef SHOOT_STRUM_SPEED_RAD_S
-#define SHOOT_STRUM_SPEED_RAD_S (0.5f * PI)
+#define SHOOT_STRUM_SPEED_RAD_S (0.05f * PI)
 #endif
-#ifndef SHOOT_STRUM_SPEED_KP
-#define SHOOT_STRUM_SPEED_KP 0.0f
-#endif
-#ifndef SHOOT_STRUM_SPEED_KD
-#define SHOOT_STRUM_SPEED_KD 3.0f
-#endif
-#ifndef SHOOT_STRUM_SPEED_TORQUE_FF_NM
-#define SHOOT_STRUM_SPEED_TORQUE_FF_NM 1.0f // 持续拨弹沿转动方向的前馈力矩，单位 N*m
+#define SHOOT_STRUM_POSITION_PID_KP        2.0f
+#define SHOOT_STRUM_POSITION_PID_KI        0.0f
+#define SHOOT_STRUM_POSITION_PID_KD        0.0f
+#define SHOOT_STRUM_POSITION_PID_MAX_IOUT  0.0f
+#define SHOOT_STRUM_SPEED_PID_KP           1.0f
+#define SHOOT_STRUM_SPEED_PID_KI           0.000f
+#define SHOOT_STRUM_SPEED_PID_KD           0.0f
+#define SHOOT_STRUM_SPEED_PID_MAX_OUT_NM   10.0f
+#define SHOOT_STRUM_SPEED_PID_MAX_IOUT_NM  1.0f
+#define SHOOT_STRUM_SPEED_TORQUE_FF_NM     10.0f
+#ifndef SHOOT_STRUM_SPEED_FILTER_ALPHA
+#define SHOOT_STRUM_SPEED_FILTER_ALPHA 0.3f // 拨弹电机速度反馈一阶低通系数，范围 0~1
 #endif
 
 /* 摩擦轮目标与保护配置 */
 
 #define SHOOT_FRIC_RPM_TO_MPS (2.0f * PI * SHOOT_FRIC_WHEEL_RADIUS_M / 60.0f)
 #define SHOOT_FRIC_MA_PER_A 1000.0f
-#ifndef SHOOT_FRIC_TARGET_SPEED_MPS
 #define SHOOT_FRIC_TARGET_SPEED_MPS 22.0f  // 摩擦轮线速度目标，单位 m/s
-#endif
-
-#ifndef SHOOT_FRIC_TARGET_SPEED_RPM
+#define SHOOT_FRIC_SPEED_FILTER_ALPHA 0.25f // 转速一阶低通系数，范围 0~1，1 表示不滤波
 #define SHOOT_FRIC_TARGET_SPEED_RPM \
     (SHOOT_FRIC_TARGET_SPEED_MPS * 60.0f / (2.0f * PI * SHOOT_FRIC_WHEEL_RADIUS_M))
-#endif
 
-#ifndef SHOOT_FRIC_MAX_CURRENT
 #define SHOOT_FRIC_MAX_CURRENT 3       // 三路摩擦轮电流上限，单位 A
-#endif
-
-#ifndef SHOOT_FRIC_CURRENT_CMD_FULL_SCALE
 #define SHOOT_FRIC_CURRENT_CMD_FULL_SCALE 10000.0f
-#endif
-
-#ifndef SHOOT_FRIC_CURRENT_FULL_SCALE_A
 #define SHOOT_FRIC_CURRENT_FULL_SCALE_A 10.0f
-#endif
-
-#ifndef SHOOT_FRIC_OUTPUT_TORQUE_CONSTANT_NM_PER_A
 #define SHOOT_FRIC_OUTPUT_TORQUE_CONSTANT_NM_PER_A 0.3f
-#endif
-
-#ifndef SHOOT_FRIC_REDUCTION_RATIO
 #define SHOOT_FRIC_REDUCTION_RATIO (3591.0f / 187.0f)
-#endif
-
-#ifndef SHOOT_FRIC_FEEDBACK_RANGE_RPM
 #define SHOOT_FRIC_FEEDBACK_RANGE_RPM 7000 // 速度反馈量程估计，用于 ADRC 参数设计
-#endif
-
-#ifndef SHOOT_FRIC_FDB_TIMEOUT
 #define SHOOT_FRIC_FDB_TIMEOUT 100U       // 反馈超时保护，单位 ms
-#endif
-
-#ifndef SHOOT_FRIC_TEMP_LIMIT
 #define SHOOT_FRIC_TEMP_LIMIT 80U         // 电机温度保护阈值
-#endif
-
 /* fric1 ADRC 参数 */
-#ifndef SHOOT_FRIC1_B0
 #define SHOOT_FRIC1_B0 10000.9189f
-#endif
-
-#ifndef SHOOT_FRIC1_RESPONSE_TIME_S
 #define SHOOT_FRIC1_RESPONSE_TIME_S 0.020f
-#endif
-
-#ifndef SHOOT_FRIC1_OBSERVER_RATIO
-#define SHOOT_FRIC1_OBSERVER_RATIO 3.5f
-#endif
-
-#ifndef SHOOT_FRIC1_OUTPUT_RATE_LIMIT
+#define SHOOT_FRIC1_OBSERVER_RATIO 3.9f
 #define SHOOT_FRIC1_OUTPUT_RATE_LIMIT 1000
-#endif
 
 /* fric2 ADRC 参数 */
-#ifndef SHOOT_FRIC2_B0
-#define SHOOT_FRIC2_B0 8100.9189f
-#endif
-
-#ifndef SHOOT_FRIC2_RESPONSE_TIME_S
+#define SHOOT_FRIC2_B0 9100.9189f
 #define SHOOT_FRIC2_RESPONSE_TIME_S 0.020f
-#endif
-
-#ifndef SHOOT_FRIC2_OBSERVER_RATIO
-#define SHOOT_FRIC2_OBSERVER_RATIO 3.5f
-#endif
-
-#ifndef SHOOT_FRIC2_OUTPUT_RATE_LIMIT
+#define SHOOT_FRIC2_OBSERVER_RATIO 3.9f
 #define SHOOT_FRIC2_OUTPUT_RATE_LIMIT 1000
-#endif
 
 /* fric3 ADRC 参数 */
-#ifndef SHOOT_FRIC3_B0
 #define SHOOT_FRIC3_B0 10000.9189f
-#endif
-
-#ifndef SHOOT_FRIC3_RESPONSE_TIME_S
 #define SHOOT_FRIC3_RESPONSE_TIME_S 0.020f
-#endif
-
-#ifndef SHOOT_FRIC3_OBSERVER_RATIO
-#define SHOOT_FRIC3_OBSERVER_RATIO 3.5f
-#endif
-
-#ifndef SHOOT_FRIC3_OUTPUT_RATE_LIMIT
+#define SHOOT_FRIC3_OBSERVER_RATIO 3.9f
 #define SHOOT_FRIC3_OUTPUT_RATE_LIMIT 1000
-#endif
 
 /* ADRC 非线性项配置 */
-#ifndef SHOOT_FRIC_ERROR_LINEAR_ZONE
 #define SHOOT_FRIC_ERROR_LINEAR_ZONE 28  // fal 线性区，增大后误差段更平缓
-#endif
-
-#ifndef SHOOT_FRIC_ALPHA1
 #define SHOOT_FRIC_ALPHA1 0.5f            // 控制律 fal 指数
-#endif
-
-#ifndef SHOOT_FRIC_ALPHA2
 #define SHOOT_FRIC_ALPHA2 0.25f           // ESO fal 指数
-#endif
 
 /* 掉速触发前馈补偿配置 */
-#ifndef SHOOT_FRIC_FF_ENABLE
 #define SHOOT_FRIC_FF_ENABLE 1            // 1: 使能掉速触发前馈，0: 关闭
-#endif
-
-#ifndef SHOOT_FRIC1_FF_TRIGGER_DROP_RPM
-#define SHOOT_FRIC1_FF_TRIGGER_DROP_RPM 500.0f // fric1 掉速触发阈值
-#endif
-
-#ifndef SHOOT_FRIC1_FF_MIN_SPEED_RATIO
+#define SHOOT_FRIC1_FF_TRIGGER_DROP_RPM 300.0f // fric1 掉速触发阈值
 #define SHOOT_FRIC1_FF_MIN_SPEED_RATIO 0.85f   // fric1 进入稳定区后才允许触发前馈
-#endif
-
-#ifndef SHOOT_FRIC1_FF_CURRENT
 #define SHOOT_FRIC1_FF_CURRENT 0.5f        // fric1 固定前馈电流，单位 A
-#endif
-
-#ifndef SHOOT_FRIC1_FF_DURATION_MS
 #define SHOOT_FRIC1_FF_DURATION_MS 50U     // fric1 前馈持续时间，单位 ms
-#endif
-
-#ifndef SHOOT_FRIC1_FF_COOLDOWN_MS
 #define SHOOT_FRIC1_FF_COOLDOWN_MS 20U     // fric1 前馈冷却时间，单位 ms
-#endif
-
-#ifndef SHOOT_FRIC2_FF_TRIGGER_DROP_RPM
-#define SHOOT_FRIC2_FF_TRIGGER_DROP_RPM 500.0f // fric2 掉速触发阈值
-#endif
-
-#ifndef SHOOT_FRIC2_FF_MIN_SPEED_RATIO
+#define SHOOT_FRIC2_FF_TRIGGER_DROP_RPM 300.0f // fric2 掉速触发阈值
 #define SHOOT_FRIC2_FF_MIN_SPEED_RATIO 0.85f   // fric2 进入稳定区后才允许触发前馈
-#endif
-
-#ifndef SHOOT_FRIC2_FF_CURRENT
 #define SHOOT_FRIC2_FF_CURRENT 0.5f        // fric2 固定前馈电流，单位 A
-#endif
-
-#ifndef SHOOT_FRIC2_FF_DURATION_MS
 #define SHOOT_FRIC2_FF_DURATION_MS 50U     // fric2 前馈持续时间，单位 ms
-#endif
-
-#ifndef SHOOT_FRIC2_FF_COOLDOWN_MS
 #define SHOOT_FRIC2_FF_COOLDOWN_MS 20U     // fric2 前馈冷却时间，单位 ms
-#endif
-
-#ifndef SHOOT_FRIC3_FF_TRIGGER_DROP_RPM
-#define SHOOT_FRIC3_FF_TRIGGER_DROP_RPM 500.0f // fric3 掉速触发阈值
-#endif
-
-#ifndef SHOOT_FRIC3_FF_MIN_SPEED_RATIO
+#define SHOOT_FRIC3_FF_TRIGGER_DROP_RPM 300.0f // fric3 掉速触发阈值
 #define SHOOT_FRIC3_FF_MIN_SPEED_RATIO 0.85f   // fric3 进入稳定区后才允许触发前馈
-#endif
-
-#ifndef SHOOT_FRIC3_FF_CURRENT
 #define SHOOT_FRIC3_FF_CURRENT 0.5f        // fric3 固定前馈电流，单位 A
-#endif
-
-#ifndef SHOOT_FRIC3_FF_DURATION_MS
 #define SHOOT_FRIC3_FF_DURATION_MS 50U     // fric3 前馈持续时间，单位 ms
-#endif
-
-#ifndef SHOOT_FRIC3_FF_COOLDOWN_MS
 #define SHOOT_FRIC3_FF_COOLDOWN_MS 20U     // fric3 前馈冷却时间，单位 ms
-#endif
 
 /* 发射热量模型配置 */
 #ifndef SHOOT_HEAT_PER_BULLET
@@ -359,19 +247,19 @@ extern "C" {
 #endif
 
 #ifndef SHOOT_HEAT_COOL_PER_SECOND
-#define SHOOT_HEAT_COOL_PER_SECOND 20U    // 每秒自然冷却热量
+#define SHOOT_HEAT_COOL_PER_SECOND 10U    // 每秒自然冷却热量
 #endif
 
 #ifndef SHOOT_HEAT_DECAY_INTERVAL_MS
-#define SHOOT_HEAT_DECAY_INTERVAL_MS 50U  // 热量每 50 ms 下降 1，对应每秒下降 20
+#define SHOOT_HEAT_DECAY_INTERVAL_MS 100U  // 热量每 50 ms 下降 1，对应每秒下降 20
 #endif
 
 /* ========================= 云台机械限位与初始化配置 ========================= */
 #define PITCH_FEEDBACK_SIGN               (-1.0f)     // pitch 原始反馈到标准坐标的方向系数
 #define PITCH_FEEDBACK_OFFSET_RAD          3.2f        // pitch 原始反馈到标准坐标的偏置（rad）
-#define PITCH_HEAD_UP_MOTOR_ANGLE_RAD      2.2f        // 原始反馈：pitch 抬头位置（rad）
-#define PITCH_HEAD_DOWN_MOTOR_ANGLE_RAD    1.28f        // 原始反馈：pitch 低头位置（rad）
-#define PITCH_ROLL_SAFE_ANGLE_RAD    			 1.34f        // 原始反馈：pitch roll抬起/倒下时 保持位置（rad）
+#define PITCH_HEAD_UP_MOTOR_ANGLE_RAD      2.3f        // 原始反馈：pitch 抬头位置（rad）
+#define PITCH_HEAD_DOWN_MOTOR_ANGLE_RAD    1.35f        // 原始反馈：pitch 低头位置（rad）
+#define PITCH_ROLL_SAFE_ANGLE_RAD    			 1.4f        // 原始反馈：pitch roll抬起/倒下时 保持位置（rad）
 #define PITCH_LIFT_MID_MOTOR_ANGLE_RAD     (0.5f * (PITCH_HEAD_UP_MOTOR_ANGLE_RAD + PITCH_HEAD_DOWN_MOTOR_ANGLE_RAD)) // 原始反馈：roll 抬升完成后的 pitch 中位（rad）
 #define PITCH_HEAD_UP_CONTROL_ANGLE_RAD   (PITCH_FEEDBACK_SIGN * PITCH_HEAD_UP_MOTOR_ANGLE_RAD + PITCH_FEEDBACK_OFFSET_RAD)
 #define PITCH_HEAD_DOWN_CONTROL_ANGLE_RAD (PITCH_FEEDBACK_SIGN * PITCH_HEAD_DOWN_MOTOR_ANGLE_RAD + PITCH_FEEDBACK_OFFSET_RAD)
@@ -402,9 +290,27 @@ extern "C" {
 
 /* ========================= pitch 重力补偿配置 ========================= */
 #define PITCH_GRAVITY_COMP_MASS_KG         PITCH_EQ_MASS_KG // pitch 重力补偿质量
+#define PITCH_GRAVITY_MODEL_HORIZONTAL_ANGLE_RAD 1.35f       // 悬臂梁水平时的 pitch 统一角度
 #define PITCH_GRAVITY_COMP_COM_FORWARD_M   0.04f            // 质心前向距离
 #define PITCH_GRAVITY_COMP_COM_UP_M        0.02f            // 质心上向距离
 #define PITCH_GRAVITY_COMP_OUTPUT_LIMIT    (T_MAX / 5.0f)   // 重力补偿输出限幅
+#define PITCH_GRAVITY_COMP_USE_FLASH_RLS   0U               // 置 1 时优先使用 Flash 中的 RLS A、B、C
+#define PITCH_GRAVITY_COMP_ONLY_MODE       0U               // 置 1 时控制模式只发送重力补偿力矩
+#define PITCH_GRAVITY_CALIB_MARGIN_RAD       (2.0f * PI / 180.0f) // 扫角端点相对软件限位的内缩角度
+#define PITCH_GRAVITY_CALIB_SLOW_SPEED_RAD_S 0.03f                // 第一档往返扫描速度，单位 rad/s
+#define PITCH_GRAVITY_CALIB_FAST_SPEED_RAD_S 0.10f                // 第二档往返扫描速度，单位 rad/s
+#define PITCH_GRAVITY_CALIB_MIN_MOVING_SPEED_RAD_S 0.01f          // 采样要求反馈角速度高于该值
+#define PITCH_GRAVITY_CALIB_MAX_MOVING_SPEED_RAD_S 0.20f          // 超过该速度视为非准静态数据
+#define PITCH_GRAVITY_CALIB_MIN_SAMPLES_PER_BIN 20U               // 每档每方向每角度区间至少采集 20 帧
+#define PITCH_GRAVITY_CALIB_CYCLE_COUNT       3U                  // 完整四扫程周期数
+#define PITCH_GRAVITY_CALIB_PASS_COUNT        (4U * PITCH_GRAVITY_CALIB_CYCLE_COUNT)
+#define PITCH_GRAVITY_RLS_FORGETTING_FACTOR   0.9995f             // RLS 遗忘因子，范围 (0, 1]
+#define PITCH_GRAVITY_CALIB_MIN_SPEED_DELTA_RAD_S 0.005f          // 快慢档实测平均速度至少相差该值
+#define PITCH_GRAVITY_CALIB_SPEED_CONSISTENCY_LIMIT_NM 0.5f       // 两档扫描平均力矩差的 RMS 限值
+#define PITCH_GRAVITY_CALIB_TIMEOUT_MS       360000U              // 标定总超时，单位 ms
+#define PITCH_GRAVITY_CALIB_ANGLE_STEP_RAD   (0.5f * PI / 180.0f) // 查表角度间距，约 0.5°
+#define PITCH_GRAVITY_CALIB_MAX_POINTS       128U                 // 查表角度点容量
+#define PITCH_GRAVITY_CALIB_BLEND_MS         500U                 // 标定结果切入时间，单位 ms
 
 /* ========================= 射速估计参数 ========================= */
 #define SHOOT_FRIC_WHEEL_RADIUS_M          0.020f
@@ -417,7 +323,7 @@ extern "C" {
 #define SHOOT_BULLET_SPEED_EST_COEFF_MPS_PER_RPM \
     ((3.0f * SHOOT_FRIC_ROTATING_INERTIA_KGM2 * 2.0f * PI) / \
      (60.0f * SHOOT_BULLET_17MM_MASS_KG * SHOOT_FRIC_WHEEL_RADIUS_M))
-#define SHOOT_FIRE_DETECT_TRIGGER_DROP_RPM 600.0f // 开火检测掉速阈值，单位 rpm
+#define SHOOT_FIRE_DETECT_TRIGGER_DROP_RPM 400.0f // 开火检测掉速阈值，单位 rpm
 #define SHOOT_FIRE_DETECT_MIN_SPEED_RATIO  0.85f  // 摩擦轮达到目标转速比例后允许检测
 #define SHOOT_FIRE_DETECT_CURRENT_A        2.0f   // 开火检测反馈电流阈值，单位 A
 #define SHOOT_FIRE_DETECT_WINDOW_MS        12U    // 掉速后等待电流响应的窗口，单位 ms

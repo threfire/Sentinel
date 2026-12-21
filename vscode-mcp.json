@@ -2,7 +2,7 @@
   "servers": {
     "chipview": {
       "type": "stdio",
-      "command": "C:\\Users\\huang\\Desktop\\OPS\\odom\\Odom1.4\\ChipView\\dist\\ChipView.exe",
+      "command": "C:\\Users\\huang\\Desktop\\ChipView\\dist\\ChipView-Agent.exe",
       "args": [
         "--mcp"
       ]

@@ -12,6 +12,7 @@
 #include "hwt_imu.h"
 #include "vofa.h"
 #include "chassis_identification.h"
+#include "gimbal_task.h"
 #include "ws2812.h"
 #include "task.h"
 service_control_t service_control;
@@ -55,6 +56,7 @@ static void service_task(void *pvParameters)
 			Beep_Task();
 			VOFA_ServiceSend();
 			chassis_identification_service();
+			gravity_comp_service(&gimbal_control.gimbal_pitch_gravity_comp);
 
 			vTaskDelay(SERVICE_CONTROL_TIME);
     }

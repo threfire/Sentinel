@@ -175,8 +175,8 @@ static void auto_aim_init(auto_aim_t *aim_obj)
     aim_obj->status = 0U;
     aim_obj->ts_us = 0ULL;
     aim_obj->aim_rc = get_remote_control_point();
-	aim_obj->yaw_offset = -0.035f;
-	aim_obj->pitch_offset = -0.07f;
+	aim_obj->yaw_offset = -0.00f;
+	aim_obj->pitch_offset = -0.0f;
     auto_aim_clear_error();
 }
 

@@ -457,6 +457,7 @@ static float gimbal_calc_feedforward(gimbal_motor_t *motor)
   */
 static float gimbal_calc_angle_speed_torque(gimbal_motor_t *motor, gimbal_pid_t *pid, float angle_error, float speed_get)
 {
+    const float control_dt = (float)GIMBAL_CONTROL_TIME * 0.001f;
     float speed_error;
     float output;
 
@@ -474,10 +475,11 @@ static float gimbal_calc_angle_speed_torque(gimbal_motor_t *motor, gimbal_pid_t 
     pid->error[1] = pid->error[0];
     pid->error[0] = angle_error;
     pid->Pout = pid->Kp * angle_error;
-    pid->Iout = 0.0f;
+    pid->Iout += pid->Ki * angle_error * control_dt;
+    pid->Iout = fp32_constrain(pid->Iout, -pid->max_iout, pid->max_iout);
     pid->Dout = pid->Kd * speed_error;
 
-    output = pid->Pout + pid->Dout + gimbal_update_static_friction_comp(motor, angle_error);
+    output = pid->Pout + pid->Iout + pid->Dout + gimbal_update_static_friction_comp(motor, angle_error);
     output = fp32_constrain(output, -pid->max_out, pid->max_out);
     pid->out = output;
     motor->pid_torque = output;

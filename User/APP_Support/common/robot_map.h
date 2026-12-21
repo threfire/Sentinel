@@ -58,14 +58,8 @@
 #ifndef SHOOT_RC_MODE_CHANNEL
 #define SHOOT_RC_MODE_CHANNEL 1           // 遥控器射击模式通道
 #endif
-#ifndef SHOOT_FRIC1_DIRECTION
 #define SHOOT_FRIC1_DIRECTION 1         // fric1 实际安装方向
-#endif
-#ifndef SHOOT_FRIC2_DIRECTION
 #define SHOOT_FRIC2_DIRECTION 1           // fric2 实际安装方向
-#endif
-#ifndef SHOOT_FRIC3_DIRECTION
 #define SHOOT_FRIC3_DIRECTION 1           // fric3 实际安装方向
-#endif
 
 #endif /* ROBOT_MAP_H */
