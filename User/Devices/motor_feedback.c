@@ -43,12 +43,21 @@ void motor_feedback_init(void)
 void motor_feedback_update_mit(uint8_t index, const uint8_t data[8], uint32_t time_ms)
 {
     MITMeasure_t *measure;
-    const float alpha = (index == SHOOT_STRUM_MIT_INDEX) ? SHOOT_STRUM_SPEED_FILTER_ALPHA : 1.0f;
+    float alpha = 1.0f;
     float vel_raw;
 
     if (index >= 5U || data == NULL)
     {
         return;
+    }
+
+    if (index == SHOOT_STRUM_MIT_INDEX)
+    {
+        alpha = SHOOT_STRUM_SPEED_FILTER_ALPHA;
+    }
+    else if (index == GIMBAL_ROLL_MIT_INDEX)
+    {
+        alpha = GIMBAL_ROLL_SPEED_FILTER_ALPHA;
     }
 
     measure = &MIT_MOTOR_MEASURE[index];

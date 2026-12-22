@@ -343,9 +343,11 @@ extern "C" {
 #define GIMBAL_ROLL_LIFT_ANGLE_RAD          1.52388f    // roll 抬起位置（rad）
 #define GIMBAL_ROLL_LOWER_ANGLE_RAD         -0.2846f    // roll 倒下位置（rad）
 #define GIMBAL_ROLL_MOVE_SPEED_RAD_S        2.0f        // roll 抬放目标角最大变化速度（rad/s）
-#define GIMBAL_ROLL_POSITION_KP             4.0f        // roll MIT 位置比例系数
-#define GIMBAL_ROLL_POSITION_KD             0.5f        // roll MIT 速度阻尼系数
-#define GIMBAL_ROLL_LIFT_FEEDFORWARD_TORQUE_NM 1.5f     // roll 抬起前馈力矩（N*m）
+#define GIMBAL_ROLL_POSITION_KP             4.0f        // roll 位置比例增益（N*m/rad）
+#define GIMBAL_ROLL_POSITION_KD             0.5f        // roll 速度阻尼增益（N*m*s/rad）
+#define GIMBAL_ROLL_SPEED_FILTER_ALPHA      0.5f        // roll 每帧速度反馈的一阶低通系数，0~1，越小滤波越强，1 为直通
+#define GIMBAL_ROLL_LIFT_FEEDFORWARD_TORQUE_NM 0.5f     // roll 抬起前馈力矩（N*m）
+#define GIMBAL_ROLL_TORQUE_LIMIT_NM         3.5f        // roll 位置 PD 与前馈叠加后的总力矩上限（N*m）
 #define GIMBAL_ROLL_ARRIVE_ERROR_RAD        0.17453293f // roll 到位角度误差（±10°，rad）
 #define GIMBAL_ROLL_ARRIVE_SPEED_RAD_S      0.1f        // roll 到位角速度阈值（rad/s）
 #define GIMBAL_ROLL_FEEDBACK_TIMEOUT_MS     100U        // roll 反馈超时时间（ms）

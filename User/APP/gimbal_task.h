@@ -21,7 +21,7 @@ typedef enum
     GIMBAL_MOTOR_RAW = 0,
     GIMBAL_MOTOR_GYRO,
     GIMBAL_MOTOR_ENCODE,
-    GIMBAL_MOTOR_MIT_POSITION,       // 电机内部位置控制
+    GIMBAL_MOTOR_POSITION_PD,        // STM32 位置 PD 闭环，MIT 纯力矩输出
 } gimbal_motor_mode_e;
 
 /** @brief 目标前馈的来源，分别保存遥控与自瞄的轨迹历史。 */
@@ -40,16 +40,6 @@ typedef enum
     GIMBAL_AXIS_ROLL,
 } gimbal_axis_e;
 
-/** @brief MIT 位置控制的本周期命令。 */
-typedef struct
-{
-    float position_rad;             // 位置目标，rad
-    float speed_rad_s;              // 速度目标，rad/s
-    float kp;                       // 电机内部位置增益
-    float kd;                       // 电机内部速度增益
-    float torque_nm;                // 前馈力矩，N*m
-} gimbal_position_cmd_t;
-
 typedef pid_type_def gimbal_pid_t;
 
 typedef struct
@@ -66,7 +56,7 @@ typedef struct
     uint8_t relative_angle_unwrap_init; // 大 yaw 连续角累计初始化标志
     float relative_angle_set;        // 相对角度目标值
     float relative_angle_last;       // 上一次相对角度反馈值
-    float relative_speed;            // 相对角编码器差分速度
+    float relative_speed;            // 控制用相对角速度，roll 使用一阶低通后的反馈，rad/s
     uint8_t relative_speed_update_init; // 相对角速度差分初始化标志
 
     float absolute_angle;            // 绝对角度反馈值
@@ -74,7 +64,7 @@ typedef struct
 
     float raw_absolute_angle;        // 原始电机绝对角度反馈值
     float raw_relative_angle;        // 原始电机相对角度反馈值
-    float raw_relative_speed;        // 原始电机相对角速度反馈值
+    float raw_relative_speed;        // 电机原始反馈角速度，roll 取滤波前的 MIT 速度，rad/s
 
     float angle_offset;              // 上电/初始化时记录的角度零偏
     uint8_t angle_offset_init;       // 角度零偏是否已初始化
@@ -99,7 +89,7 @@ typedef struct
     float auto_ref_target_last;
     uint8_t auto_ref_target_init;
     float pid_torque;                // PID 反馈输出力矩
-    float ff_torque;                 // 惯量前馈输出力矩
+    float ff_torque;                 // 前馈力矩，roll 为抬起补偿，N*m
     float static_friction_comp;      // 静摩擦补偿输出力矩
     float inertia_kgm2;              // 转动惯量参数 J，单位 kg*m^2
 
@@ -124,7 +114,7 @@ typedef struct
     uint16_t last_ecd;               // 小 yaw 上一帧编码器值
     uint32_t move_last_tick;         // roll 位置规划上次时间，ms
     uint8_t move_target_init;        // roll 位置规划初始化标志
-    gimbal_position_cmd_t position_cmd; // roll 最终位置命令
+    float move_position_rad;         // roll 本周期规划位置，rad
 } gimbal_motor_t;
 
 /** @brief 小 yaw 轴控制与 CAN 发送观测。 */
@@ -185,7 +175,7 @@ typedef struct gimbal_control_t
     gimbal_step_cali_t gimbal_cali;
     gravity_comp_t gimbal_pitch_gravity_comp;
     gimbal_small_yaw_t small_yaw;
-    gimbal_motor_t roll;               // roll 轴反馈、目标与位置命令
+    gimbal_motor_t roll;               // roll 轴反馈、规划位置与力矩命令
     gimbal_target_state_t target;      // 四轴目标生成和切换历史
     gimbal_behaviour_state_t behaviour_state;
 } gimbal_control_t;
@@ -214,7 +204,7 @@ void gimbal_motor_mode_transit(gimbal_motor_t *motor);
 /** @brief 由设备反馈更新当前轴角度 rad、速度 rad/s 与有效状态。 */
 void gimbal_motor_feedback_update(gimbal_motor_t *motor, const gimbal_control_t *control);
 
-/** @brief 由当前轴目标和反馈生成 MIT 位置命令。 */
+/** @brief 规划 roll 目标位置，计算并限幅 PD 与前馈合成的力矩（N*m）。 */
 void gimbal_motor_position_control(gimbal_motor_t *motor);
 
 /** @brief 将小 yaw 原始编码值转换为相对前向零点的角度，返回 rad。 */
