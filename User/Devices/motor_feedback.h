@@ -7,10 +7,11 @@
 #define MOTOR_FEEDBACK_H
 
 #include <stdint.h>
+#include "cmsis_compiler.h"
 
 typedef struct
 {
-    __packed struct
+    __PACKED_STRUCT
     {
         int id;
         int state;
@@ -29,7 +30,7 @@ typedef struct
         float t_motor;
         uint32_t last_fdb_time;
     } fdb;
-    __packed struct
+    __PACKED_STRUCT
     {
         float KP;
         float KD;
@@ -37,7 +38,7 @@ typedef struct
         float VEL;
         float TOR;
     } set;
-    __packed struct
+    __PACKED_STRUCT
     {
         float P_min;
         float P_max;

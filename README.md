@@ -23,7 +23,7 @@
 - MCU：STM32H723VGTx，Cortex-M7，LQFP100。
 - 主控框架：STM32CubeMX 生成工程 + STM32H7 HAL Driver。
 - RTOS：FreeRTOS，CMSIS-RTOS v1。
-- 构建工具：Keil MDK-ARM 工程文件，当前本机使用 μVision V5.40 / ARMCC V5.06。
+- 构建工具：Keil MDK-ARM（μVision V5.40 / ARMCC V5.06）或 CMake + ARM GCC。
 - 通信接口：FDCAN1、FDCAN2、FDCAN3、UART5、UART7、UART8、USART1、USART10、USB CDC HS、OCTOSPI2、SPI2、SPI6、TIM24。
 - 外部存储：W25Q64，8 MB，JEDEC ID 为 `0xEF4017`，OSPI 内存映射起始地址为 `0x90000000`。
 - 控制算法：PID、ADRC、Kalman Filter、Quaternion EKF、目标曲线、重力补偿、惯量前馈、摩擦补偿、低通滤波和数学工具函数。
@@ -191,6 +191,21 @@ MDK-ARM/CtrlBoard-H7_WS1812/CtrlBoard-H7_WS1812.hex
 ```
 
 5. 连接调试器并下载到 STM32H723VGTx 控制板。
+
+## 使用 CMake 和 ARM GCC 构建
+
+需要 CMake 3.21 或更新版本、Ninja、Python 3.8 或更新版本，以及带 Newlib 的 Arm GNU Toolchain。将 `cmake`、`ninja` 和 `arm-none-eabi-gcc` 加入当前终端的 `PATH` 后，在工程根目录执行：
+
+```powershell
+cmake --preset gcc
+cmake --build --preset gcc
+```
+
+Windows 下可以复用 STM32CubeIDE 自带的 CMake、Ninja 和 GNU Tools for STM32。已用 GNU Tools for STM32 14.3 验证包含中文的工程路径。GCC 未加入 `PATH` 时，也可在配置命令后加 `-DARM_GNU_TOOLCHAIN_ROOT=安装目录`，指向工具链根目录或其 `bin` 目录。
+
+生成的 `.elf`、`.hex`、`.bin` 和 `.map` 都在 `build-gcc/`。GCC 构建沿用 `0x08000000` 的 Flash 起始地址，普通全局数据放在 DMA 可访问的 AXI SRAM，主栈及 C 库堆大小与现有 CubeMX 配置一致。
+
+CubeMX 继续用原有 `.ioc` 和 MDK-ARM 生成设置。CMake 会从现有 `.uvprojx` 读取参与构建的 C 源文件、目标头文件路径和宏。新增源文件时，将其加入 Keil 目标即可让 CMake 一并构建。GCC 启动文件、链接脚本及同版本的 FreeRTOS GCC 移植文件放在 `cmake/`。如果以后更新芯片、内存配置或 Cube 固件包，需同步检查这些 GCC 专用文件。
 
 ## 运行方式
 

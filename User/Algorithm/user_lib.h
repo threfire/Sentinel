@@ -1,13 +1,14 @@
 #ifndef USER_LIB_H
 #define USER_LIB_H
 #include "struct_typedef.h"
+#include "cmsis_compiler.h"
 #include "robot_param.h"
 
 #ifndef PI
 #define PI 3.14159265358979f
 #endif
 
-typedef __packed struct
+typedef __PACKED_STRUCT
 {
     fp32 input;        //输入数据
     fp32 out;          //输出数据
@@ -16,7 +17,7 @@ typedef __packed struct
     fp32 frame_period; //时间间隔
 } ramp_function_source_t;
 
-typedef __packed struct
+typedef __PACKED_STRUCT
 {
     fp32 input;        //输入数据
     fp32 out;          //滤波输出的数据
