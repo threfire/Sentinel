@@ -337,16 +337,16 @@ extern "C" {
 #endif
 
 /* ========================= 大 yaw 与 roll 机械角配置 ========================= */
-#define GIMBAL_YAW_FOWARD_ANGLE_RAD      -1.0308f    // 大 yaw 朝前机械角
-#define GIMBAL_ROLL_YAW_SAFE_ANGLE_RAD      -0.9215f		// 大 yaw 允许抬放 roll 位置（rad）
+#define GIMBAL_YAW_FOWARD_ANGLE_RAD         2.4208f    // 大 yaw 朝前机械角
+#define GIMBAL_ROLL_YAW_SAFE_ANGLE_RAD      2.5484f		// 大 yaw 允许抬放 roll 位置（rad）
 #define GIMBAL_ROLL_YAW_TRIGGER_TOLERANCE_RAD 0.085f // roll 抬放触发时的大 yaw 安全角误差（rad）
-#define GIMBAL_ROLL_LIFT_ANGLE_RAD          1.52388f    // roll 抬起位置（rad）
-#define GIMBAL_ROLL_LOWER_ANGLE_RAD         -0.2846f    // roll 倒下位置（rad）
+#define GIMBAL_ROLL_LIFT_ANGLE_RAD          2.21f    // roll 抬起位置（rad）
+#define GIMBAL_ROLL_LOWER_ANGLE_RAD         0.35f    // roll 倒下位置（rad）
 #define GIMBAL_ROLL_MOVE_SPEED_RAD_S        2.0f        // roll 抬放目标角最大变化速度（rad/s）
-#define GIMBAL_ROLL_POSITION_KP             4.0f        // roll 位置比例增益（N*m/rad）
-#define GIMBAL_ROLL_POSITION_KD             0.5f        // roll 速度阻尼增益（N*m*s/rad）
+#define GIMBAL_ROLL_POSITION_KP             8.5f        // roll 位置比例增益（N*m/rad）
+#define GIMBAL_ROLL_POSITION_KD             1.0f        // roll 速度阻尼增益（N*m*s/rad）
 #define GIMBAL_ROLL_SPEED_FILTER_ALPHA      0.5f        // roll 每帧速度反馈的一阶低通系数，0~1，越小滤波越强，1 为直通
-#define GIMBAL_ROLL_LIFT_FEEDFORWARD_TORQUE_NM 0.5f     // roll 抬起前馈力矩（N*m）
+#define GIMBAL_ROLL_LIFT_FEEDFORWARD_TORQUE_NM 1.0f     // roll 抬起前馈力矩（N*m）
 #define GIMBAL_ROLL_TORQUE_LIMIT_NM         3.5f        // roll 位置 PD 与前馈叠加后的总力矩上限（N*m）
 #define GIMBAL_ROLL_ARRIVE_ERROR_RAD        0.17453293f // roll 到位角度误差（±10°，rad）
 #define GIMBAL_ROLL_ARRIVE_SPEED_RAD_S      0.1f        // roll 到位角速度阈值（rad/s）
