@@ -1,3 +1,0 @@
-[mcp_servers.chipview]
-command = "C:\\Users\\huang\\Desktop\\ChipView\\dist\\ChipView.exe"
-args = ["--mcp"]

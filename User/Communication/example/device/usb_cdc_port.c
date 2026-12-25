@@ -3,6 +3,9 @@
 #include "usbd_core.h"
 #include "usbd_cdc_if.h"
 
+/* 上位机 USB 桥（AA55 协议）：与 uproto 共用同一条 CDC */
+#include "../../legacy/legacy_bridge.h"
+
 extern USBD_HandleTypeDef hUsbDeviceHS;
 
 #ifndef USB_RX_RING_SIZE
@@ -42,6 +45,13 @@ uint32_t usb_cdc_port_write(void *user, const uint8_t *data, uint32_t len)
 {
     (void)user;
     if (!data || len == 0) return 0u;
+
+    /* 上位机 USB 桥在线时暂停 uproto 发送，避免两种帧在同一 CDC 上交错。
+     * 桥自身的状态帧走 CDC_Transmit_HS，不经过这里。 */
+    if (legacy_bridge_host_link_active() != 0u) {
+        return len;
+    }
+
     if (hUsbDeviceHS.dev_state != USBD_STATE_CONFIGURED) return 0u;
 
     uint32_t accepted = 0u;
@@ -106,6 +116,15 @@ void usb_cdc_port_on_rx(const uint8_t *data, uint32_t len)
     usb_cdc_port_exit_critical(primask);
 }
 
+/* 非上位机桥协议的字节透传给 uproto（逐字节，uproto 自身按字节流解析） */
+static void usb_cdc_pass_to_uproto(uint8_t byte, void *user)
+{
+    uproto_context_t *ctx = (uproto_context_t *)user;
+    if (ctx) {
+        uproto_on_rx_bytes(ctx, &byte, 1);
+    }
+}
+
 void usb_cdc_port_poll_rx(void)
 {
     uint8_t chunk[USB_RX_POLL_CHUNK];
@@ -135,7 +154,8 @@ void usb_cdc_port_poll_rx(void)
             break;
         }
 
-        uproto_on_rx_bytes(s_ctx, chunk, n);
+        /* 先喂上位机桥解析器；非本协议字节由其透传给 uproto */
+        legacy_bridge_feed_rx(chunk, n, usb_cdc_pass_to_uproto, s_ctx);
     }
 }
 

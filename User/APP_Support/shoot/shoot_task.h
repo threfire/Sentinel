@@ -1,7 +1,7 @@
 /**
   * @file       shoot_task.h
-  * @brief      发射控制状态与接口声明
-  * @note       定义发射模式和状态结构体，控制参数统一由 robot_param.h 引入。
+  * @brief      发射控制参数与状态结构
+  * @note       定义发射模式、摩擦轮参数、拨弹参数和发射状态结构体。
   */
 #ifndef SHOOT_TASK_H
 #define SHOOT_TASK_H
@@ -11,9 +11,240 @@
 
 #include "adrc.h"
 #include "bsp_fdcan.h"
-#include "pid.h"
 #include "robot_param.h"
 #include "remote_control.h"
+
+/* 射击任务基础配置 */
+#ifndef SHOOT_TASK_INIT_TIME
+#define SHOOT_TASK_INIT_TIME 200U         // 任务启动延时，单位 ms
+#endif
+
+#ifndef SHOOT_CONTROL_TIME
+#define SHOOT_CONTROL_TIME 1U             // 射击控制周期，单位 ms
+#endif
+
+#ifndef SHOOT_RC_MODE_CHANNEL
+#define SHOOT_RC_MODE_CHANNEL 1           // 遥控器射击模式通道
+#endif
+
+/* 拨弹轮控制参数 */
+#ifndef SHOOT_STRUM_SPEED_RAD_S
+#define SHOOT_STRUM_SPEED_RAD_S (3.0f * PI)
+#endif
+#ifndef SHOOT_STRUM_SPEED_KP
+#define SHOOT_STRUM_SPEED_KP 0.0f
+#endif
+#ifndef SHOOT_STRUM_SPEED_KD
+#define SHOOT_STRUM_SPEED_KD 1.2f
+#endif
+#ifndef SHOOT_STRUM_SPEED_TORQUE_FF_NM
+#define SHOOT_STRUM_SPEED_TORQUE_FF_NM 0.8f // 持续拨弹沿转动方向的前馈力矩，单位 N*m
+#endif
+
+/* 摩擦轮目标与保护配置 */
+#ifndef SHOOT_FRIC_WHEEL_RADIUS_M
+#define SHOOT_FRIC_WHEEL_RADIUS_M 0.020f  // 摩擦轮半径，单位 m
+#endif
+
+#ifndef SHOOT_FRIC_TARGET_SPEED_MPS
+#define SHOOT_FRIC_TARGET_SPEED_MPS 22.0f  // 摩擦轮线速度目标，单位 m/s
+#endif
+
+#ifndef SHOOT_FRIC_TARGET_SPEED_RPM
+#define SHOOT_FRIC_TARGET_SPEED_RPM \
+    (SHOOT_FRIC_TARGET_SPEED_MPS * 60.0f / (2.0f * PI * SHOOT_FRIC_WHEEL_RADIUS_M))
+#endif
+
+#ifndef SHOOT_FRIC_MAX_CURRENT
+#define SHOOT_FRIC_MAX_CURRENT 3       // 三路摩擦轮电流上限，单位 A
+#endif
+
+#ifndef SHOOT_FRIC_CURRENT_CMD_FULL_SCALE
+#define SHOOT_FRIC_CURRENT_CMD_FULL_SCALE 10000.0f
+#endif
+
+#ifndef SHOOT_FRIC_CURRENT_FULL_SCALE_A
+#define SHOOT_FRIC_CURRENT_FULL_SCALE_A 10.0f
+#endif
+
+#ifndef SHOOT_FRIC_OUTPUT_TORQUE_CONSTANT_NM_PER_A
+#define SHOOT_FRIC_OUTPUT_TORQUE_CONSTANT_NM_PER_A 0.3f
+#endif
+
+#ifndef SHOOT_FRIC_REDUCTION_RATIO
+#define SHOOT_FRIC_REDUCTION_RATIO (3591.0f / 187.0f)
+#endif
+
+#ifndef SHOOT_FRIC_FEEDBACK_RANGE_RPM
+#define SHOOT_FRIC_FEEDBACK_RANGE_RPM 7000 // 速度反馈量程估计，用于 ADRC 参数设计
+#endif
+
+#ifndef SHOOT_FRIC_FDB_TIMEOUT
+#define SHOOT_FRIC_FDB_TIMEOUT 100U       // 反馈超时保护，单位 ms
+#endif
+
+#ifndef SHOOT_FRIC_TEMP_LIMIT
+#define SHOOT_FRIC_TEMP_LIMIT 80U         // 电机温度保护阈值
+#endif
+
+/* fric1 ADRC 参数 */
+#ifndef SHOOT_FRIC1_B0
+#define SHOOT_FRIC1_B0 10000.0f
+#endif
+
+#ifndef SHOOT_FRIC1_RESPONSE_TIME_S
+#define SHOOT_FRIC1_RESPONSE_TIME_S 0.01269442f
+#endif
+
+#ifndef SHOOT_FRIC1_OBSERVER_RATIO
+#define SHOOT_FRIC1_OBSERVER_RATIO 2.5f
+#endif
+
+#ifndef SHOOT_FRIC1_OUTPUT_RATE_LIMIT
+#define SHOOT_FRIC1_OUTPUT_RATE_LIMIT 1000
+#endif
+
+/* fric2 ADRC 参数 */
+#ifndef SHOOT_FRIC2_B0
+#define SHOOT_FRIC2_B0 10000.0f
+#endif
+
+#ifndef SHOOT_FRIC2_RESPONSE_TIME_S
+#define SHOOT_FRIC2_RESPONSE_TIME_S 0.01269442f
+#endif
+
+#ifndef SHOOT_FRIC2_OBSERVER_RATIO
+#define SHOOT_FRIC2_OBSERVER_RATIO 2.5f
+#endif
+
+#ifndef SHOOT_FRIC2_OUTPUT_RATE_LIMIT
+#define SHOOT_FRIC2_OUTPUT_RATE_LIMIT 1000
+#endif
+
+/* fric3 ADRC 参数 */
+#ifndef SHOOT_FRIC3_B0
+#define SHOOT_FRIC3_B0 10000.0f
+#endif
+
+#ifndef SHOOT_FRIC3_RESPONSE_TIME_S
+#define SHOOT_FRIC3_RESPONSE_TIME_S 0.01269442f
+#endif
+
+#ifndef SHOOT_FRIC3_OBSERVER_RATIO
+#define SHOOT_FRIC3_OBSERVER_RATIO 2.5f
+#endif
+
+#ifndef SHOOT_FRIC3_OUTPUT_RATE_LIMIT
+#define SHOOT_FRIC3_OUTPUT_RATE_LIMIT 1000
+#endif
+
+/* ADRC 非线性项配置 */
+#ifndef SHOOT_FRIC_ERROR_LINEAR_ZONE
+#define SHOOT_FRIC_ERROR_LINEAR_ZONE 120  // fal 线性区，增大后误差段更平缓
+#endif
+
+#ifndef SHOOT_FRIC_ALPHA1
+#define SHOOT_FRIC_ALPHA1 0.5f            // 控制律 fal 指数
+#endif
+
+#ifndef SHOOT_FRIC_ALPHA2
+#define SHOOT_FRIC_ALPHA2 0.25f           // ESO fal 指数
+#endif
+
+/* 掉速触发前馈补偿配置 */
+#ifndef SHOOT_FRIC_FF_ENABLE
+#define SHOOT_FRIC_FF_ENABLE 1            // 1: 使能掉速触发前馈，0: 关闭
+#endif
+
+#ifndef SHOOT_FRIC1_FF_TRIGGER_DROP_RPM
+#define SHOOT_FRIC1_FF_TRIGGER_DROP_RPM 300.0f // fric1 掉速触发阈值
+#endif
+
+#ifndef SHOOT_FRIC1_FF_MIN_SPEED_RATIO
+#define SHOOT_FRIC1_FF_MIN_SPEED_RATIO 0.85f   // fric1 进入稳定区后才允许触发前馈
+#endif
+
+#ifndef SHOOT_FRIC1_FF_CURRENT
+#define SHOOT_FRIC1_FF_CURRENT 1.0f        // fric1 固定前馈电流，单位 A
+#endif
+
+#ifndef SHOOT_FRIC1_FF_DURATION_MS
+#define SHOOT_FRIC1_FF_DURATION_MS 50U     // fric1 前馈持续时间，单位 ms
+#endif
+
+#ifndef SHOOT_FRIC1_FF_COOLDOWN_MS
+#define SHOOT_FRIC1_FF_COOLDOWN_MS 20U     // fric1 前馈冷却时间，单位 ms
+#endif
+
+#ifndef SHOOT_FRIC2_FF_TRIGGER_DROP_RPM
+#define SHOOT_FRIC2_FF_TRIGGER_DROP_RPM 300.0f // fric2 掉速触发阈值
+#endif
+
+#ifndef SHOOT_FRIC2_FF_MIN_SPEED_RATIO
+#define SHOOT_FRIC2_FF_MIN_SPEED_RATIO 0.85f   // fric2 进入稳定区后才允许触发前馈
+#endif
+
+#ifndef SHOOT_FRIC2_FF_CURRENT
+#define SHOOT_FRIC2_FF_CURRENT 1.0f        // fric2 固定前馈电流，单位 A
+#endif
+
+#ifndef SHOOT_FRIC2_FF_DURATION_MS
+#define SHOOT_FRIC2_FF_DURATION_MS 50U     // fric2 前馈持续时间，单位 ms
+#endif
+
+#ifndef SHOOT_FRIC2_FF_COOLDOWN_MS
+#define SHOOT_FRIC2_FF_COOLDOWN_MS 20U     // fric2 前馈冷却时间，单位 ms
+#endif
+
+#ifndef SHOOT_FRIC3_FF_TRIGGER_DROP_RPM
+#define SHOOT_FRIC3_FF_TRIGGER_DROP_RPM 400.0f // fric3 掉速触发阈值
+#endif
+
+#ifndef SHOOT_FRIC3_FF_MIN_SPEED_RATIO
+#define SHOOT_FRIC3_FF_MIN_SPEED_RATIO 0.85f   // fric3 进入稳定区后才允许触发前馈
+#endif
+
+#ifndef SHOOT_FRIC3_FF_CURRENT
+#define SHOOT_FRIC3_FF_CURRENT 1.0f        // fric3 固定前馈电流，单位 A
+#endif
+
+#ifndef SHOOT_FRIC3_FF_DURATION_MS
+#define SHOOT_FRIC3_FF_DURATION_MS 50U     // fric3 前馈持续时间，单位 ms
+#endif
+
+#ifndef SHOOT_FRIC3_FF_COOLDOWN_MS
+#define SHOOT_FRIC3_FF_COOLDOWN_MS 20U     // fric3 前馈冷却时间，单位 ms
+#endif
+
+/* 三路摩擦轮安装方向 */
+#ifndef SHOOT_FRIC1_DIRECTION
+#define SHOOT_FRIC1_DIRECTION -1          // fric1 实际安装方向
+#endif
+
+#ifndef SHOOT_FRIC2_DIRECTION
+#define SHOOT_FRIC2_DIRECTION 1           // fric2 实际安装方向
+#endif
+
+#ifndef SHOOT_FRIC3_DIRECTION
+#define SHOOT_FRIC3_DIRECTION 1           // fric3 实际安装方向
+#endif
+
+/* 发射热量模型配置 */
+#ifndef SHOOT_HEAT_PER_BULLET
+#define SHOOT_HEAT_PER_BULLET 100U        // 单发弹丸增加热量
+#endif
+
+#ifndef SHOOT_HEAT_LIMIT
+#define SHOOT_HEAT_LIMIT 200U             // 热量上限，预测达到或超过该值时禁止拨弹
+#endif
+
+#ifndef SHOOT_HEAT_COOL_PER_SECOND
+#define SHOOT_HEAT_COOL_PER_SECOND 20U    // 每秒自然冷却热量
+#endif
+
+#ifndef SHOOT_HEAT_DECAY_INTERVAL_MS
+#define SHOOT_HEAT_DECAY_INTERVAL_MS 50U  // 热量每 50 ms 下降 1，对应每秒下降 20
+#endif
 
 typedef enum
 {
@@ -21,68 +252,13 @@ typedef enum
     SHOOT_TASK_READY_FRIC,
 } shoot_task_mode_e;
 
-/** @brief 每路摩擦轮的在线 ADRC 参数；修改后控制周期自动应用。 */
-typedef struct
-{
-    float b0;
-    float response_time_s;
-    float observer_bandwidth_ratio;
-    float tracking_gain;
-    float max_current;
-    float output_rate_limit;
-    float error_linear_zone;
-    float alpha1;
-    float alpha2;
-} shoot_task_adrc_params_t;
-
-typedef struct
-{
-    float direction;
-    float speed_rad_s;
-    float position_kp;
-    float position_ki;
-    float position_kd;
-    float position_max_iout;
-    float speed_kp;
-    float speed_ki;
-    float speed_kd;
-    float speed_max_out_nm;
-    float speed_max_iout_nm;
-    float torque_ff_nm;
-} shoot_task_strum_params_t;
-
-typedef struct
-{
-    shoot_task_strum_params_t params;
-    pid_type_def position_pid;
-    pid_type_def speed_pid;
-    float angle_set_rad;
-    float angle_fdb_rad;
-    float last_angle_fdb_wrapped_rad;
-    float position_error_rad;
-    uint32_t angle_fdb_last_time;
-    float speed_rad_s_raw;
-    float speed_rad_s;
-    float speed_set_rad_s;
-    float torque_nm;
-    float torque_set_nm;
-    bool angle_set_initialized;
-    bool angle_fdb_initialized;
-    bool feedback_valid;
-} shoot_task_strum_t;
-
 typedef struct
 {
     const motor_measure_t *measure;
     adrc_type_def speed_adrc;
-    shoot_task_adrc_params_t adrc_params;
-    float speed_rpm_raw;
     float speed_rpm;
     float speed_mps;
-    float speed_filter_alpha;
     float speed_set_rpm;
-    uint32_t speed_filter_last_fdb_time;
-    bool speed_filter_initialized;
     float last_speed_rpm;
     float prev_speed_rpm;
     float direction;
@@ -103,7 +279,6 @@ typedef struct
     shoot_task_mode_e last_mode;
     const RC_ctrl_t *rc;
     bool friction_enable;
-    shoot_task_strum_t strum;
     shoot_task_motor_t fric1;
     shoot_task_motor_t fric2;
     shoot_task_motor_t fric3;

@@ -7,7 +7,6 @@
 #define DETECT_TASK_H
 
 #include "struct_typedef.h"
-#include "cmsis_compiler.h"
 
 #define DETECT_TASK_INIT_TIME 57
 #define DETECT_CONTROL_TIME 10
@@ -41,7 +40,16 @@ enum errorList
     ERROR_LIST_LENGHT,
 };
 
-typedef __PACKED_STRUCT
+/* [GCC 移植] ARMCC 的 __packed 放在 struct 前有效；GCC 下 HAL 把 __packed 定义成
+ * __attribute__((packed))，放在这个位置会被忽略（编译警告但布局不生效）。
+ * 改用 #pragma pack，ARMCC 与 GCC 都生效，结构与原来逐字节一致。 */
+#if defined(__GNUC__)
+#undef __packed
+#define __packed
+#pragma pack(push, 1)
+#endif
+
+typedef __packed struct
 {
     uint32_t new_time;
     uint32_t last_time;
@@ -56,6 +64,12 @@ typedef __PACKED_STRUCT
     uint8_t data_is_error : 1;
     fp32 frequency;
 } error_t;
+
+#if defined(__GNUC__)
+#pragma pack(pop)
+#undef __packed
+#define __packed __attribute__((packed))
+#endif
 
 void detect_task(void *pvParameters);
 bool_t toe_is_error(uint8_t err);

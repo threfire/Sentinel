@@ -11,10 +11,6 @@
 typedef struct
 {
     __IO bool rxFrameFlag;
-    /** @brief CAN1 成功取出的报文数量，包含零字节报文。 */
-    __IO uint32_t rx_count;
-    /** @brief CAN1 进入总线脱离状态并请求恢复的次数。 */
-    __IO uint32_t bus_off_count;
 } CAN_t;
 
 extern __IO CAN_t can;
@@ -52,8 +48,8 @@ void CAN_cmd_MIT(FDCAN_HandleTypeDef *hcan, uint16_t id, float _pos, float _vel,
 void CAN_cmd_CHAS_3508(int16_t motor1, int16_t motor2, int16_t motor3, int16_t motor4);
 void CAN_cmd_CHASSIS_ALL(int16_t motor205, int16_t motor206, int16_t motor207, int16_t motor208);
 void Motor_save_zero(FDCAN_HandleTypeDef *hcan, uint16_t id);
+void Motor_Clear_err(FDCAN_HandleTypeDef *hcan, uint16_t id);
 void Motor_ENABLE(FDCAN_HandleTypeDef *hcan, uint16_t id);
-void Motor_DISABLE(FDCAN_HandleTypeDef *hcan, uint16_t id);
 void Motor_MIT_MODE(FDCAN_HandleTypeDef *hcan, uint16_t id);
 extern float uint_to_float(int x_int, float x_min, float x_max, int bits);
 extern int float_to_uint(float x, float x_min, float x_max, int bits);

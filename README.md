@@ -15,7 +15,8 @@
 - 在线检测：DBUS、底盘电机、云台电机、摩擦轮和拨弹电机在线状态检测，供任务保护、零输出保护和灯板显示使用。
 - 灯板显示：主控 UART8 输出 10 路 RGB 状态帧，外置 CH32V003F4P 灯板固件驱动 WS2812 灯珠；8 号提示灯显示发射热量，颜色从绿到黄再到红。
 - 外部 Flash：OCTOSPI2 驱动 W25Q64，支持 JEDEC ID 校验、4 KB 扇区擦除、32 KB/64 KB 块擦除、整片擦除、页写入、连续读写和内存映射。
-- 服务任务：`service_task` 调度 HWT906 初始化、WS2812、蜂鸣器、VOFA 数据发送和底盘辨识参数存储。
+- Flash 错误日志：`flash_log` 把短文本错误事件缓存到 RAM 队列，再由 `service_task` 周期写入 W25Q64 末尾 64 KB 日志区。
+- 服务任务：`service_task` 统一调度 HWT906 初始化、Flash 日志初始化、WS2812、蜂鸣器、VOFA 数据发送和日志落盘服务。
 - 调试支持：VOFA 提供 6/12 通道 JustFloat DMA 发送接口，当前服务输出自动哨兵的小 yaw、pitch 目标与反馈；另有 Keil 构建日志和 MATLAB 拟合脚本。
 
 ## 技术栈
@@ -23,13 +24,13 @@
 - MCU：STM32H723VGTx，Cortex-M7，LQFP100。
 - 主控框架：STM32CubeMX 生成工程 + STM32H7 HAL Driver。
 - RTOS：FreeRTOS，CMSIS-RTOS v1。
-- 构建工具：Keil MDK-ARM（μVision V5.40 / ARMCC V5.06）或 CMake + ARM GCC。
+- 构建工具：Keil MDK-ARM 工程文件，当前本机使用 μVision V5.40 / ARMCC V5.06。
 - 通信接口：FDCAN1、FDCAN2、FDCAN3、UART5、UART7、UART8、USART1、USART10、USB CDC HS、OCTOSPI2、SPI2、SPI6、TIM24。
 - 外部存储：W25Q64，8 MB，JEDEC ID 为 `0xEF4017`，OSPI 内存映射起始地址为 `0x90000000`。
 - 控制算法：PID、ADRC、Kalman Filter、Quaternion EKF、目标曲线、重力补偿、惯量前馈、摩擦补偿、低通滤波和数学工具函数。
 - 上位机协议：uproto、channel manager、gimbal/camera/time_sync 通道。
 - 外置灯板：CH32V003F4P + WS2812。
-- 调试工具：Git、VOFA+、Keil build log、MATLAB。
+- 调试工具：Git、VOFA+、Keil build log、MATLAB、Flash 日志串口导出。
 
 ## 目录结构
 
@@ -79,13 +80,14 @@
 │   │   ├── detect_task.c / detect_task.h   # DBUS、电机和外设在线检测
 │   │   ├── light_task.c / light_task.h     # 外置灯板状态渲染和 UART8 帧发送
 │   │   ├── referee_usart_task.c / *.h      # 裁判串口任务入口
-│   │   ├── service_task.c / *.h            # 蜂鸣器、IMU、VOFA 和板载灯服务入口
+│   │   ├── service_task.c / *.h            # 蜂鸣器、IMU、VOFA、Flash 日志和板载灯服务入口
 │   │   ├── Safewarning.c / Safewarning.h   # 安全提示/蜂鸣器相关逻辑
 │   │   └── usb_task.c / usb_task.h         # USB 任务保留入口
 │   ├── APP_Support/                        # 应用支撑层和参数层
 │   │   ├── common/
 │   │   │   ├── robot_param.h               # 全局模式、CAN ID、云台/底盘/发射/功率公共参数
 │   │   │   ├── referee.c / referee.h       # 裁判系统数据结构和解析接口
+│   │   │   ├── flash_log.c / flash_log.h   # W25Q64 错误日志队列、落盘、导出和清除
 │   │   │   ├── protocol.h                  # 裁判协议结构体
 │   │   │   └── struct_typedef.h            # 基础类型定义
 │   │   ├── gimbal/
@@ -192,21 +194,6 @@ MDK-ARM/CtrlBoard-H7_WS1812/CtrlBoard-H7_WS1812.hex
 
 5. 连接调试器并下载到 STM32H723VGTx 控制板。
 
-## 使用 CMake 和 ARM GCC 构建
-
-需要 CMake 3.21 或更新版本、Ninja、Python 3.8 或更新版本，以及带 Newlib 的 Arm GNU Toolchain。将 `cmake`、`ninja` 和 `arm-none-eabi-gcc` 加入当前终端的 `PATH` 后，在工程根目录执行：
-
-```powershell
-cmake --preset gcc
-cmake --build --preset gcc
-```
-
-Windows 下可以复用 STM32CubeIDE 自带的 CMake、Ninja 和 GNU Tools for STM32。已用 GNU Tools for STM32 14.3 验证包含中文的工程路径。GCC 未加入 `PATH` 时，也可在配置命令后加 `-DARM_GNU_TOOLCHAIN_ROOT=安装目录`，指向工具链根目录或其 `bin` 目录。
-
-生成的 `.elf`、`.hex`、`.bin` 和 `.map` 都在 `build-gcc/`。GCC 构建沿用 `0x08000000` 的 Flash 起始地址，普通全局数据放在 DMA 可访问的 AXI SRAM，主栈及 C 库堆大小与现有 CubeMX 配置一致。
-
-CubeMX 继续用原有 `.ioc` 和 MDK-ARM 生成设置。CMake 会从现有 `.uvprojx` 读取参与构建的 C 源文件、目标头文件路径和宏。新增源文件时，将其加入 Keil 目标即可让 CMake 一并构建。GCC 启动文件、链接脚本及同版本的 FreeRTOS GCC 移植文件放在 `cmake/`。如果以后更新芯片、内存配置或 Cube 固件包，需同步检查这些 GCC 专用文件。
-
 ## 运行方式
 
 主控上电后执行 `Core/Src/main.c`，启动链路为：
@@ -233,7 +220,7 @@ FreeRTOS 创建的主要任务：
 | auto_aim | `auto_aim_task` | Realtime | 256 | 1 ms | 自瞄在线状态、软开关、弹道下坠补偿和误差缓存 |
 | COMM_APP | `comm_app_task` | Realtime | 640 | 1 ms | USB CDC、uproto、通道调度、主机命令注入 |
 | gimbalTask | `gimbal_task` | High | 1024 | `GIMBAL_CONTROL_TIME` | 云台闭环、重力补偿、发射调度、VOFA 输出 |
-| serviceTask | `ServiceTask_Init` 创建 | Low | 256 | `SERVICE_CONTROL_TIME` | HWT IMU、WS2812、蜂鸣器、VOFA 和辨识参数存储 |
+| serviceTask | `ServiceTask_Init` 创建 | Low | 256 | `SERVICE_CONTROL_TIME` | HWT IMU、Flash 日志、WS2812、蜂鸣器和 VOFA 服务 |
 | lightTask | `light_task` | Low | 256 | `LIGHT_TASK_PERIOD_MS` | 外置灯板状态帧生成和 UART8 发送 |
 | detect | `detect_task` | Low | 128 | `DETECT_CONTROL_TIME` | DBUS、电机和外设在线检测 |
 | chassis | `chassis_task` | High | 768 | `CHASSIS_CONTROL_TIME_MS` | 底盘控制、功控、CAN 输出入口 |
@@ -307,7 +294,7 @@ shoot_task_set_mode
 
 ### 遥控与运动模式
 
-右拨杆 S0：下档为整车无力，中档为底盘跟随云台；roll 完全倒下时，中档底盘改为 HWT906 航向保持，大 yaw 锁在 roll 安全角。S0 从中档进入上档后等待 `GIMBAL_AUTO_SENTINEL_REPEAT_WINDOW_MS`（500 ms）：单次上拨进入小陀螺，窗口内连续两次进入自动哨兵。自动哨兵底盘使能并进入纯平移模式，旋转目标固定为零，平移以 HWT906 测得的大 yaw 实时航向为参考；从小陀螺切入时沿用平滑减速直至停止旋转。云台无有效视觉目标时执行小 yaw/pitch 正弦扫描，有效目标出现时切换跟踪。`GIMBAL_SINE_SCAN_ENABLE` 为正弦扫描总开关，设为 `0` 关闭扫描，视觉跟踪继续保留，两轴原有独立开关继续生效。
+右拨杆 S0：下档为整车无力，中档为底盘跟随云台；roll 完全倒下时，中档底盘改为 HWT906 航向保持，大 yaw 锁在 roll 安全角。S0 从中档进入上档后等待 `GIMBAL_AUTO_SENTINEL_REPEAT_WINDOW_MS`（500 ms）：单次上拨进入小陀螺，窗口内连续两次进入自动哨兵。自动哨兵底盘静止，云台无有效视觉目标时执行小 yaw/pitch 正弦扫描，有效目标出现时切换跟踪。
 
 左拨杆 S1：上拨回中触发 roll 抬放请求，大 yaw 先回到 `GIMBAL_ROLL_YAW_SAFE_ANGLE_RAD`，进入允许范围后执行抬放；摩擦轮或拨弹工作时禁止倒下。S1 在 800 ms 内连续两次下拨切换摩擦轮开关；摩擦轮已开启且 S1 保持下档至少 500 ms 时拨弹持续转动。
 
@@ -320,6 +307,7 @@ ServiceTask_Init
 -> osThreadNew(service_task)
 -> vTaskDelay(SERVICE_TASK_INIT_TIME)
 -> hwt_imu_init
+-> flash_log_init
 -> 周期服务循环
 ```
 
@@ -330,6 +318,7 @@ service_time += SERVICE_CONTROL_TIME
 -> ws2812_task
 -> Beep_Task
 -> VOFA_ServiceSend
+-> flash_log_service
 -> vTaskDelay(SERVICE_CONTROL_TIME)
 ```
 
@@ -490,17 +479,70 @@ W25Q64 驱动接口：
 
 ### 主要参数文件
 
-- `User/APP_Support/common/robot_map.h`：电机 CAN ID、反馈槽位、发射输入通道和安装方向。
-- `User/APP_Support/common/robot_param.h`：机器人模式、电容开关、云台 PID、底盘几何、速度规划、制动，以及拨弹、摩擦轮控制、掉速补偿和热量模型参数。
+- `User/APP_Support/common/robot_param.h`：机器人模式、电容开关、CAN ID、通道映射、云台 PID、底盘几何、底盘速度规划、底盘制动、MIT 电机 ID、发射公共参数。
 - `User/APP/chassis_task.h`：底盘控制结构体、底盘模式枚举、任务接口和弱接口声明。
 - `User/APP/gimbal_task.h`：云台控制结构体、云台电机状态、PID 接口和任务接口声明。
 - `User/APP/service_task.h`：服务任务周期、启动延时和 `service_control_t`。
-- `User/APP_Support/shoot/shoot_task.h`：发射模式、摩擦轮状态、开火检测与热量状态字段，以及发射模块接口。
+- `User/APP_Support/shoot/shoot_task.h`：摩擦轮目标转速、电流限制、ADRC 参数、拨弹 PID、开火检测字段、热量模型参数。
+- `User/APP_Support/common/flash_log.h`：Flash 日志区大小、记录结构、来源枚举、等级枚举和维护接口。
 - `User/Devices/w25q64.h`：W25Q64 命令、容量、JEDEC ID、错误码和 OSPI 读写接口。
 - `User/APP/light_task.h`：灯珠数量、帧长度、灯板任务周期、灯位映射和灯效状态结构。
 - `User/Communication/example/device/comm_app_config.h`：通信任务栈、优先级、通道 ID、USB 枚举超时和主机命令注入通道映射。
 
+### Flash 错误日志
 
+Flash 日志位于 `User/APP_Support/common/flash_log.c` 和 `User/APP_Support/common/flash_log.h`，事件先进入 RAM 队列，再由 `service_task` 周期写入 W25Q64 末尾日志区。
+
+控制开关位于 `User/APP_Support/common/robot_param.h`：
+
+| 宏 | 当前值 | 含义 |
+|---|---:|---|
+| `FLASH_LOG_ENABLE` | `0U` | 外部 Flash 错误日志开关，`1U` 表示启用 |
+| `FLASH_LOG_QUEUE_DEPTH` | `8U` | RAM 日志队列深度 |
+
+日志区参数：
+
+| 宏 | 当前值 | 含义 |
+|---|---:|---|
+| `FLASH_LOG_MAGIC` | `0x464C4F47UL` | 记录有效标识，ASCII 为 `FLOG` |
+| `FLASH_LOG_RECORD_SIZE` | `64U` | 单条日志长度，单位 byte |
+| `FLASH_LOG_TEXT_LEN` | `44U` | 单条日志文本长度，单位 byte |
+| `FLASH_LOG_SECTOR_SIZE` | `4096U` | W25Q64 扇区大小，单位 byte |
+| `FLASH_LOG_REGION_SIZE` | `64U * 1024U` | 日志区大小，单位 byte |
+| `FLASH_LOG_REGION_BASE` | `W25Qxx_FlashSize - FLASH_LOG_REGION_SIZE` | 日志区起始地址 |
+| `FLASH_LOG_REGION_END` | `W25Qxx_FlashSize` | 日志区结束地址 |
+| `FLASH_LOG_RECORD_COUNT` | `FLASH_LOG_REGION_SIZE / FLASH_LOG_RECORD_SIZE` | 日志区记录容量 |
+
+日志来源：
+
+| 枚举 | 含义 |
+|---|---|
+| `FLASH_LOG_SOURCE_SYSTEM` | 系统初始化和全局状态 |
+| `FLASH_LOG_SOURCE_DETECT` | 在线检测 TOE 状态 |
+| `FLASH_LOG_SOURCE_OSPI` | 外部 Flash/OSPI 状态 |
+
+日志接口：
+
+| 接口 | 功能 |
+|---|---|
+| `flash_log_init()` | 扫描日志区并恢复下一写入地址和序号 |
+| `flash_log_service()` | 从 RAM 队列取出一条记录并写入 Flash |
+| `flash_log_enqueue_error()` | 入队错误事件 |
+| `flash_log_dump_to_uart()` | 按序号输出日志到指定 UART |
+| `flash_log_clear()` | 擦除日志区并重置 RAM 控制状态 |
+
+日志写入链路：
+
+```text
+flash_log_enqueue_error()
+-> RAM 队列保存 flash_log_record_t
+-> service_task 周期调用 flash_log_service()
+-> 扇区边界触发 OSPI_W25Qxx_SectorErase()
+-> OSPI_W25Qxx_WriteBuffer() 写入 64 byte 记录
+-> next_addr 到达 FLASH_LOG_REGION_END 后回到 FLASH_LOG_REGION_BASE
+```
+
+`FLASH_LOG_ENABLE` 为 `0U` 时，`flash_log_*` 接口保留空实现，调用链路保持稳定；启用日志时需要确认 W25Q64 初始化成功、OSPI2 引脚和时钟配置正确。
 
 ### 自瞄参数
 
@@ -550,6 +592,7 @@ W25Q64 驱动接口：
 - `User/APP/*_task.c` 负责任务入口、全局控制对象、模块初始化调用、周期调度和弱接口声明。
 - `User/APP/*_task.h` 负责任务数据结构、模块接口声明和跨模块状态字段。
 - `User/APP_Support/common/robot_param.h` 负责机器人级宏、CAN ID、通道映射、底盘/云台/发射/功率等跨模块参数。
+- `User/APP_Support/common/flash_log.*` 负责 W25Q64 日志区扫描、错误事件入队、周期落盘、串口导出和日志区清除。
 - `User/APP_Support/chassis/chassis_behaviour.*` 负责遥控器、键鼠、掉线状态到底盘行为模式和底盘控制模式的映射。
 - `User/APP_Support/chassis/chassis_calculate.*` 负责底盘运动学正解、逆解、坐标旋转和运动学限幅。
 - `User/APP_Support/chassis/Omni_chassis.*` 负责底盘七个主体阶段入口；`chassis_control.*` 负责反馈辅助、航向闭环、速度规划、轮速控制和电流限幅。
@@ -614,6 +657,7 @@ git status --short
 rg "GIMBAL_CONTROL_TIME"
 rg "shoot_task_control" User
 rg "CAN_cmd_MIT" User Core
+rg "FLASH_LOG_ENABLE|flash_log_" User
 rg "OSPI_W25Qxx|MX_OCTOSPI2" User Core
 ```
 
@@ -648,26 +692,19 @@ cd .\User\Communication\example\host
 
 业务代码优先放在 `User` 目录；`Core`、`Drivers`、`Middlewares` 和 `USB_DEVICE` 中的 CubeMX 生成代码只在外设配置变更时同步调整。控制链路按“BSP/Devices 解析反馈 -> APP 任务读取输入 -> APP_Support 生成目标和控制量 -> Algorithm 计算 -> BSP 下发 CAN/UART/USB”的路径组织。
 
+新增控制参数时优先放入对应模块头文件：全局、云台、底盘机械和跨模块公共参数放入 `robot_param.h`；发射参数放入 `shoot_task.h` 或 `shoot.h`；通信参数放入 `comm_app_config.h`；Flash 日志参数放入 `flash_log.h` 或 `robot_param.h` 的日志开关区；W25Q64 命令和容量参数放入 `w25q64.h`；灯板参数放入 `light_task.h`。修改 `.ioc` 后需要用 CubeMX 重新生成代码，并检查 `USER CODE BEGIN/END` 区域内的手写逻辑是否保留。
 
 当前底盘控制链路已经包含目标生成、速度规划、运动学计算、功控计算、电流变量写入和 CAN 下发。恢复实车输出或改动底盘控制时，需要沿 `chassis_set_mode -> chassis_feedback_update -> chassis_set_contorl -> chassis_control_loop -> chassis_send_cmd` 链路接入。
 
 当前发射控制链路通过摩擦轮掉速和反馈电流判断开火，并更新软件热量模型；拨弹使能依照摩擦轮和电机反馈状态。裁判热量接口保留在 `referee.c/referee.h`。
 
-当前外部 Flash 链路由 `Core/Src/main.c` 初始化 OCTOSPI2，再调用 `OSPI_W25Qxx_Init()` 校验 W25Q64 ID；底盘辨识参数由 `chassis_identification` 模块写入独立扇区。
-
-四轮辨识沿用 [LYHrmer/gimbal-lqr-eso 的在线递推最小二乘算法](https://github.com/LYHrmer/gimbal-lqr-eso/tree/22d8d3a4a0e6e42c45ec1f1d4894e45e89aad9ff/experimental/online_rls)，用同一帧轮速和电流反馈按 20 ms 窗口更新估计值。上电后 `chassis_identification_enable` 默认为 0。置 1 后，底盘在线且允许运动时会沿车体 X 轴往复运动，目标速度峰值 0.12 m/s，周期 5 s。置 0 后恢复当前模式的运动指令。
-
-每轮用最近 100 个窗口检查速度和加速度变化是否足以区分三个参数。四轮各接受 50 个新窗口后，`chassis_identification_params` 同步更新加速度系数 `accel_gain`、速度系数 `speed_gain` 和摩擦电流 `friction`。参数达到保存阈值时，服务任务按最短 30 s 间隔写入外部存储器。`valid = 1` 表示已有本次估计或上电恢复的参数，结果仅供观察和保存。
-
-云台和摩擦轮辨识复用同一 `rls_shadow` 递推最小二乘估计器，源码许可见 `User/Algorithm/rls_shadow.LICENSE`。`gimbal_identification_enable` 与 `friction_identification_enable` 默认为 0，可在调试器中置 1 开始观察现有运行数据。结果分别保存在 `gimbal_identification[4]` 和 `friction_identification[3]` 的 `params` 字段中，`valid` 表示估计通过样本数、参数符号和信息量检查。俯仰轴扣除当前重力补偿力矩，横滚轴同时估计重力正弦和余弦项，摩擦轮仅使用空载运行反馈。结果不接入控制输出，也不写入 Flash。
+当前外部 Flash 链路由 `Core/Src/main.c` 初始化 OCTOSPI2，再调用 `OSPI_W25Qxx_Init()` 校验 W25Q64 ID；Flash 日志由 `service_task` 初始化并周期服务，控制循环只调用 `flash_log_enqueue_error()` 入队事件。
 
 OCTOSPI2、GPIO、时钟树、DMA、NVIC、USB、FDCAN、UART、SPI、TIM 和 FreeRTOS 属于 CubeMX 管理项。调整这些项时先给出 CubeMX 路径、建议值和生成代码后的影响文件，再通过 CubeMX 生成工程。
 
 ## 底盘动力学前馈与急停制动说明
 
 底盘控制链路采用“速度规划 -> 整车动力学前馈 -> 单轮模型控制 -> 电流/功率限制”的结构。`vx_plan`、`vy_plan`、`wz_plan` 是底盘期望速度，整车前馈通过相邻控制周期的规划速度差分得到 `ax`、`ay`、`alpha`，再按整车质量和 yaw 转动惯量换算为车体所需的力和力矩，最后分解到 205、206、207、208 四个轮子的 `body_ff_current[]`。
-
-云台跟随模式按“角度控制生成 `wz_set` -> 每周期按 `CHASSIS_WZ_MAX_ACCEL` 限制变化得到 `wz_plan` -> 计算整车前馈 -> 叠加整车速度误差修正得到 `wz_control` -> 四轮逆解”执行。`wz_plan` 作为速度修正前的规划目标供前馈计算，`wz_control` 是实际进入轮速计算的角速度；修正积分在规划角速度归零、模式退出和离线时清零，并受修正量与整车角速度限幅约束。首轮试调使用角度比例系数 25、角速度差系数 1.0、目标与反馈角速度滤波时间常数 0.005 s、整车速度修正比例系数 0.3、积分系数 1.0，实车效果待运动采样验证。
 
 四轮前馈分解使用几何公式和电机方向系数分开处理。几何公式只描述底盘坐标系下各轮对 `vx`、`vy`、`wz` 的贡献，实际电机默认正方向通过 `CHASSIS_WHEEL_205_DIRECTION`、`CHASSIS_WHEEL_206_DIRECTION`、`CHASSIS_WHEEL_207_DIRECTION`、`CHASSIS_WHEEL_208_DIRECTION` 统一变换。
 

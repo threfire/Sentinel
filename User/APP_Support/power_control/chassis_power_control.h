@@ -26,10 +26,10 @@ typedef struct {
     float k_2;
     float a;
     float K_Reduction;
-    float cur_motorspeed_set[4];
-    float now_motorspeed[4];
-    float set_motorcurrent[4];
-    float now_motorcurrent[4];
+    float cur_motorspeed_set[CHASSIS_MODULE_NUM];
+    float now_motorspeed[CHASSIS_MODULE_NUM];
+    float set_motorcurrent[CHASSIS_MODULE_NUM];
+    float now_motorcurrent[CHASSIS_MODULE_NUM];
     float set_power;
     float P_origin;
     float P_bus;

@@ -4,7 +4,6 @@
 #include "remote_control.h"
 #include "gimbal_task.h"
 #include "hwt_imu.h"
-#include "imu_interface.h"
 #include "fifo.h"
 //涓插彛5锛屾帴鏀堕仴鎺ф暟鎹?
 
@@ -130,9 +129,7 @@ void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef * huart, uint16_t Size)
 
 	if(huart->Instance == USART10)
 	{
-		#if (IMU_DATA_SOURCE == IMU_SOURCE_HWT906)
 		hwt906_rx_parse(usart10_buf, Size);
-		#endif
 		HAL_UARTEx_ReceiveToIdle_DMA(&huart10, usart10_buf, USART_RX_BUF_LENGHT);
 	}
 

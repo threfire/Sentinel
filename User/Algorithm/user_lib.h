@@ -1,14 +1,22 @@
 #ifndef USER_LIB_H
 #define USER_LIB_H
 #include "struct_typedef.h"
-#include "cmsis_compiler.h"
 #include "robot_param.h"
 
 #ifndef PI
 #define PI 3.14159265358979f
 #endif
 
-typedef __PACKED_STRUCT
+/* [GCC 移植] ARMCC 的 __packed 放在 struct 前有效；GCC 下 HAL 把 __packed 定义成
+ * __attribute__((packed))，放在这个位置会被忽略（编译警告但布局不生效）。
+ * 改用 #pragma pack，ARMCC 与 GCC 都生效，结构与原来逐字节一致。 */
+#if defined(__GNUC__)
+#undef __packed
+#define __packed
+#pragma pack(push, 1)
+#endif
+
+typedef __packed struct
 {
     fp32 input;        //输入数据
     fp32 out;          //输出数据
@@ -17,13 +25,19 @@ typedef __PACKED_STRUCT
     fp32 frame_period; //时间间隔
 } ramp_function_source_t;
 
-typedef __PACKED_STRUCT
+typedef __packed struct
 {
     fp32 input;        //输入数据
     fp32 out;          //滤波输出的数据
     fp32 num[1];       //滤波参数
     fp32 frame_period; //滤波的时间间隔 单位 s
 } first_order_filter_type_t;
+
+#if defined(__GNUC__)
+#pragma pack(pop)
+#undef __packed
+#define __packed __attribute__((packed))
+#endif
 
 //快速开方
 extern fp32 invSqrt(fp32 num);

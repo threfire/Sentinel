@@ -51,11 +51,7 @@ void motor_feedback_update_mit(uint8_t index, const uint8_t data[8], uint32_t ti
         return;
     }
 
-    if (index == SHOOT_STRUM_MIT_INDEX)
-    {
-        alpha = SHOOT_STRUM_SPEED_FILTER_ALPHA;
-    }
-    else if (index == GIMBAL_ROLL_MIT_INDEX)
+    if (index == GIMBAL_ROLL_MIT_INDEX)
     {
         alpha = GIMBAL_ROLL_SPEED_FILTER_ALPHA;
     }

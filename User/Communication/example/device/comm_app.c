@@ -33,9 +33,11 @@
 #include "bsp_dwt.h"
 #include "bsp_tim24.h"
 #include "gimbal_task.h"
-#include "imu_interface.h"
+#include "hwt_imu.h"
 #include "auto_aim.h"
+#include "detect_task.h"
 #include "remote_control.h"
+#include "../../legacy/legacy_bridge.h"
 
 /* 任务配置与通道参数统一放在 comm_app_config.h 中（见 comm_app.h） */
 
@@ -329,11 +331,18 @@ void comm_app_task(void *arg) {
     usb_cdc_port_bind_uproto(&proto_ctx);
     ch_uproto_register_rx(&g_bind);
     setup_channels();
+    legacy_bridge_init();
 
     for(;;) {
 #if COMM_PROTO_ENABLE
         usb_cdc_port_poll_rx();
         uproto_tick(&proto_ctx);
+        legacy_bridge_tick();
+        /* 上位机链路有效时，代替 DBUS 作为“遥控在线”依据（比赛时遥控被收走）。
+         * 真实遥控仍通过 SBUS 中断刷新同一项，二者哪个在都视为在线。 */
+        if (legacy_bridge_host_link_active() != 0u) {
+            detect_hook(DBUS_TOE);
+        }
         camera_channel_tick(&g_camera);
         ch_uproto_arbiter_tick(&g_bind);
         chmgr_tick(&g_mgr);
@@ -382,7 +391,7 @@ static bool gimbal_get_state(gimbal_state_t *out, void *user) {
         return false;
     const gimbal_motor_t *yaw = get_yaw_motor_point();
     const gimbal_motor_t *pit = get_pitch_motor_point();
-    const float *imu = imu_get_angle_point();
+    const float *imu = get_INS_angle_point();
     const float INV_PI = 0.31830988618379067154f; /* 1/pi */
     if(yaw && pit) {
         out->enc_yaw = (int32_t)(yaw->relative_angle * 180000000.0f * INV_PI);

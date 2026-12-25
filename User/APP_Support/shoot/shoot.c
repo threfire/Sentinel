@@ -10,17 +10,15 @@
 
 #include "fdcan.h"
 #include "gimbal_behaviour.h"
+#include "../mode/mode_manager.h"
+#include "../common/vehicle_cmd.h"
 #include "detect_task.h"
-#include "FreeRTOS.h"
-#include "task.h"
 
 #if (ROBOT_FRICTION == ROBOT_FRICTION_3508)
 
 extern motor_measure_t DJI_MOTOR_MEASURE[8];
 
 shoot_task_control_t shoot_task_control;
-volatile uint8_t friction_identification_enable = 0U;
-motor_identification_t friction_identification[3];
 
 static void shoot_task_init_control(shoot_task_control_t *control);
 static void shoot_task_set_mode(shoot_task_control_t *control);
@@ -30,10 +28,6 @@ static bool shoot_task_strum_online(void);
 static void shoot_task_control_friction(shoot_task_control_t *control);
 static void shoot_task_stop_friction(shoot_task_control_t *control);
 static void shoot_task_control_strum(shoot_task_control_t *control);
-static void shoot_task_update_strum_state(shoot_task_control_t *control);
-static void shoot_task_strum_reset(shoot_task_strum_t *strum);
-static void shoot_task_strum_update_angle(shoot_task_strum_t *strum,
-                                          const MITMeasure_t *measure);
 static void shoot_task_send_cmd(shoot_task_control_t *control);
 static void shoot_task_send_friction_current(int16_t fric1_current, int16_t fric2_current, int16_t fric3_current);
 static void shoot_task_send_strum_mit(float pos, float vel, float kp, float kd, float torque_nm);
@@ -47,7 +41,7 @@ static void shoot_task_motor_init(shoot_task_motor_t *motor,
 static void shoot_task_motor_reset(shoot_task_motor_t *motor);
 static void shoot_task_motor_hot_reset(shoot_task_motor_t *motor);
 static float shoot_task_motor_calc(shoot_task_motor_t *motor, float target_speed_rpm);
-static float shoot_task_limit_current_a(float current_a, float max_current);
+static float shoot_task_limit_current_a(float current_a);
 static int16_t shoot_task_current_a_to_current_ma(float current_a);
 static float shoot_task_current_ma_to_current_a(int16_t current_ma);
 static int16_t shoot_task_current_ma_to_esc_cmd(int16_t current_ma);
@@ -74,10 +68,6 @@ static uint16_t shoot_task_ms_to_ticks(uint16_t ms);
 static float shoot_task_avg3(float a, float b, float c);
 static float shoot_task_max3(float a, float b, float c);
 static float shoot_task_min_float(float a, float b);
-static adrc_param_t shoot_task_motor_make_adrc_param(const shoot_task_motor_t *motor);
-static bool shoot_task_motor_adrc_params_changed(const shoot_task_motor_t *motor);
-static void shoot_task_motor_apply_adrc_params(shoot_task_motor_t *motor);
-static void shoot_task_motor_update_speed_filter(shoot_task_motor_t *motor);
 
 /**
   * @brief          初始化 M2006/C610 摩擦轮和 MIT 拨弹控制状态
@@ -87,36 +77,6 @@ static void shoot_task_motor_update_speed_filter(shoot_task_motor_t *motor);
 __attribute__((used)) void shoot_init(void)
 {
     shoot_task_init_control(&shoot_task_control);
-}
-
-/** @brief 仅用空载反馈辨识，转速和输入轴力矩统一到各轮安装方向。 */
-static void shoot_identify_friction(const shoot_task_control_t *control)
-{
-    const shoot_task_motor_t *motors[] = {&control->fric1, &control->fric2, &control->fric3};
-    const bool ready = control->mode == SHOOT_TASK_READY_FRIC && control->friction_online &&
-                       control->friction_feedback_ready && !control->fire_detect_active &&
-                       !control->fire_detect_latched && !control->bullet_speed_est_active &&
-                       MIT_MOTOR_MEASURE[SHOOT_STRUM_MIT_INDEX].set.VEL == 0.0f;
-    uint8_t i;
-
-    for (i = 0U; i < 3U; i++)
-    {
-        const shoot_task_motor_t *motor = motors[i];
-        motor_measure_t sample;
-        float current_a;
-        if (!ready || motor->ff_cooldown_ticks || motor->ff_ticks)
-        {
-            friction_identification[i].started = 0U;
-            continue;
-        }
-        taskENTER_CRITICAL();
-        sample = *motor->measure;
-        taskEXIT_CRITICAL();
-        current_a = shoot_task_feedback_cmd_to_current_a(sample.given_current) * motor->direction;
-        motor_identification_update(&friction_identification[i], MOTOR_ID_FRICTION, sample.last_fdb_time,
-                                    sample.speed_rpm * motor->direction * (2.0f * PI / 60.0f),
-                                    shoot_task_current_a_to_input_torque_nm(current_a), 0.0f);
-    }
 }
 
 /**
@@ -140,11 +100,9 @@ __attribute__((used)) void shoot_control_loop(void)
     }
 
     shoot_task_control_strum(&shoot_task_control);
-    shoot_task_update_strum_state(&shoot_task_control);
 
     shoot_task_control.last_mode = shoot_task_control.mode;
     shoot_task_send_cmd(&shoot_task_control);
-    if (friction_identification_enable) shoot_identify_friction(&shoot_task_control);
 }
 
 
@@ -160,34 +118,6 @@ static void shoot_task_init_control(shoot_task_control_t *control)
     control->rc = get_remote_control_point();
     control->mode = SHOOT_TASK_STOP;
     control->last_mode = SHOOT_TASK_STOP;
-    control->strum.params.direction = SHOOT_STRUM_DIRECTION;
-    control->strum.params.speed_rad_s = SHOOT_STRUM_SPEED_RAD_S;
-    control->strum.params.position_kp = SHOOT_STRUM_POSITION_PID_KP;
-    control->strum.params.position_ki = SHOOT_STRUM_POSITION_PID_KI;
-    control->strum.params.position_kd = SHOOT_STRUM_POSITION_PID_KD;
-    control->strum.params.position_max_iout = SHOOT_STRUM_POSITION_PID_MAX_IOUT;
-    control->strum.params.speed_kp = SHOOT_STRUM_SPEED_PID_KP;
-    control->strum.params.speed_ki = SHOOT_STRUM_SPEED_PID_KI;
-    control->strum.params.speed_kd = SHOOT_STRUM_SPEED_PID_KD;
-    control->strum.params.speed_max_out_nm = SHOOT_STRUM_SPEED_PID_MAX_OUT_NM;
-    control->strum.params.speed_max_iout_nm = SHOOT_STRUM_SPEED_PID_MAX_IOUT_NM;
-    control->strum.params.torque_ff_nm = SHOOT_STRUM_SPEED_TORQUE_FF_NM;
-    {
-        const float position_pid[3] = {
-            control->strum.params.position_kp,
-            control->strum.params.position_ki,
-            control->strum.params.position_kd};
-        const float speed_pid[3] = {
-            control->strum.params.speed_kp,
-            control->strum.params.speed_ki,
-            control->strum.params.speed_kd};
-        PID_init(&control->strum.position_pid, PID_POSITION, position_pid,
-                 control->strum.params.speed_rad_s,
-                 control->strum.params.position_max_iout);
-        PID_init(&control->strum.speed_pid, PID_POSITION, speed_pid,
-                 control->strum.params.speed_max_out_nm,
-                 control->strum.params.speed_max_iout_nm);
-    }
 
     shoot_task_motor_init(&control->fric1,
                           &DJI_MOTOR_MEASURE[0],
@@ -222,7 +152,10 @@ static void shoot_task_set_mode(shoot_task_control_t *control)
         return;
     }
 
-    control->friction_enable = gimbal_friction_is_enabled();
+    {
+        const vehicle_cmd_t *cmd = vehicle_cmd_active();
+        control->friction_enable = ((cmd != 0) && (cmd->shooter_friction_enable != 0u)) ? 1u : 0u;
+    }
 
     if (control->friction_enable)
     {
@@ -246,47 +179,26 @@ static void shoot_task_update_feedback(shoot_task_control_t *control)
 
     if (control->fric1.measure != NULL)
     {
-        shoot_task_motor_update_speed_filter(&control->fric1);
+
+        control->fric1.speed_rpm = (float)control->fric1.measure->speed_rpm * control->fric1.direction;
         control->fric1.speed_mps = control->fric1.speed_rpm * SHOOT_FRIC_RPM_TO_MPS;
     }
 
     if (control->fric2.measure != NULL)
     {
-        shoot_task_motor_update_speed_filter(&control->fric2);
+        control->fric2.speed_rpm = (float)control->fric2.measure->speed_rpm * control->fric2.direction;
         control->fric2.speed_mps = control->fric2.speed_rpm * SHOOT_FRIC_RPM_TO_MPS;
     }
 
     if (control->fric3.measure != NULL)
     {
-        shoot_task_motor_update_speed_filter(&control->fric3);
+        control->fric3.speed_rpm = (float)control->fric3.measure->speed_rpm * control->fric3.direction;
         control->fric3.speed_mps = control->fric3.speed_rpm * SHOOT_FRIC_RPM_TO_MPS;
     }
 
     shoot_task_motor_update_current_physics(&control->fric1);
     shoot_task_motor_update_current_physics(&control->fric2);
     shoot_task_motor_update_current_physics(&control->fric3);
-}
-
-static void shoot_task_motor_update_speed_filter(shoot_task_motor_t *motor)
-{
-    const uint32_t feedback_time = motor->measure->last_fdb_time;
-    const float raw_speed_rpm = (float)motor->measure->speed_rpm * motor->direction;
-    float alpha;
-
-    motor->speed_rpm_raw = raw_speed_rpm;
-    if (!motor->speed_filter_initialized)
-    {
-        motor->speed_rpm = raw_speed_rpm;
-        motor->speed_filter_initialized = true;
-    }
-    else if (feedback_time != motor->speed_filter_last_fdb_time)
-    {
-        alpha = motor->speed_filter_alpha;
-        if (alpha < 0.0f) alpha = 0.0f;
-        if (alpha > 1.0f) alpha = 1.0f;
-        motor->speed_rpm += alpha * (raw_speed_rpm - motor->speed_rpm);
-    }
-    motor->speed_filter_last_fdb_time = feedback_time;
 }
 
 /**
@@ -501,9 +413,6 @@ static void shoot_task_stop_friction(shoot_task_control_t *control)
 static void shoot_task_control_strum(shoot_task_control_t *control)
 {
     MITMeasure_t *strum_measure;
-    shoot_task_strum_t *strum;
-    const shoot_task_strum_params_t *params;
-    float torque_set_nm;
     uint32_t now;
     bool feedback_ready;
     bool heat_blocked;
@@ -515,9 +424,11 @@ static void shoot_task_control_strum(shoot_task_control_t *control)
         return;
     }
 
-    params = &control->strum.params;
-    strum = &control->strum;
-    press_l = (control->rc->mouse.press_l != 0U) || gimbal_strum_is_enabled();
+    {
+        const vehicle_cmd_t *cmd = vehicle_cmd_active();
+        press_l = (control->rc->mouse.press_l != 0U) ||
+                  ((cmd != 0) && (cmd->shooter_strum_enable != 0u));
+    }
     heat_blocked = shoot_task_fire_heat_would_over_limit(control);
     now = HAL_GetTick();
     strum_ready = (control->mode == SHOOT_TASK_READY_FRIC) &&
@@ -532,7 +443,6 @@ static void shoot_task_control_strum(shoot_task_control_t *control)
                      ((now - strum_measure->fdb.last_fdb_time) <= SHOOT_STRUM_FDB_TIMEOUT);
     if (!strum_ready || !feedback_ready)
     {
-        shoot_task_strum_reset(strum);
         strum_measure->set.POS = 0.0f;
         strum_measure->set.VEL = 0.0f;
         strum_measure->set.KP = 0.0f;
@@ -542,143 +452,23 @@ static void shoot_task_control_strum(shoot_task_control_t *control)
         return;
     }
 
+    /* 保持 18 Hz 弹频：12 发/圈对应 1.5 圈/s，即 3*pi rad/s。
+     * 位置目标固定为 0，避免反馈角跨过 ±pi 时引入位置跳变。 */
     if (press_l)
     {
-        shoot_task_strum_update_angle(strum, strum_measure);
-        if (!strum->angle_set_initialized)
-        {
-            strum->angle_set_rad = strum->angle_fdb_rad;
-            strum->angle_set_initialized = true;
-            PID_clear(&strum->position_pid);
-            PID_clear(&strum->speed_pid);
-        }
-
-        strum->angle_set_rad += params->direction * params->speed_rad_s *
-                                (float)SHOOT_CONTROL_TIME * 0.001f;
-        strum->position_error_rad = strum->angle_set_rad - strum->angle_fdb_rad;
-
-        strum->position_pid.Kp = params->position_kp;
-        strum->position_pid.Ki = params->position_ki;
-        strum->position_pid.Kd = params->position_kd;
-        strum->position_pid.max_out = fabsf(params->speed_rad_s);
-        strum->position_pid.max_iout = params->position_max_iout;
-        strum->speed_pid.Kp = params->speed_kp;
-        strum->speed_pid.Ki = params->speed_ki;
-        strum->speed_pid.Kd = params->speed_kd;
-        strum->speed_pid.max_out = params->speed_max_out_nm;
-        strum->speed_pid.max_iout = params->speed_max_iout_nm;
-
-        strum->speed_set_rad_s = PID_Calc(&strum->position_pid,
-                                          strum->angle_fdb_rad,
-                                          strum->angle_set_rad);
-        torque_set_nm = PID_Calc(&strum->speed_pid, strum_measure->fdb.vel,
-                                 strum->speed_set_rad_s);
         strum_measure->set.POS = 0.0f;
-        strum_measure->set.VEL = 0.0f;
-        strum_measure->set.KP = 0.0f;
-        strum_measure->set.KD = 0.0f;
-        torque_set_nm += params->direction * params->torque_ff_nm;
-        if (torque_set_nm > T_MAX)
-        {
-            torque_set_nm = T_MAX;
-        }
-        else if (torque_set_nm < T_MIN)
-        {
-            torque_set_nm = T_MIN;
-        }
-        strum_measure->set.TOR = torque_set_nm;
+        strum_measure->set.VEL = SHOOT_STRUM_DIRECTION * SHOOT_STRUM_SPEED_RAD_S;
+        strum_measure->set.KP = SHOOT_STRUM_SPEED_KP;
+        strum_measure->set.KD = SHOOT_STRUM_SPEED_KD;
+        strum_measure->set.TOR = SHOOT_STRUM_DIRECTION * SHOOT_STRUM_SPEED_TORQUE_FF_NM;
         return;
     }
 
-    shoot_task_strum_reset(strum);
-    strum_measure->set.POS = 0.0f;
+    strum_measure->set.POS = strum_measure->fdb.pos;
     strum_measure->set.VEL = 0.0f;
     strum_measure->set.KP = 0.0f;
     strum_measure->set.KD = 0.0f;
     strum_measure->set.TOR = 0.0f;
-}
-
-static void shoot_task_strum_reset(shoot_task_strum_t *strum)
-{
-    if (strum == NULL)
-    {
-        return;
-    }
-
-    PID_clear(&strum->position_pid);
-    PID_clear(&strum->speed_pid);
-    strum->speed_set_rad_s = 0.0f;
-    strum->position_error_rad = 0.0f;
-    strum->angle_set_initialized = false;
-    strum->angle_fdb_initialized = false;
-    strum->angle_fdb_last_time = 0U;
-    strum->angle_fdb_rad = 0.0f;
-    strum->last_angle_fdb_wrapped_rad = 0.0f;
-}
-
-static void shoot_task_strum_update_angle(shoot_task_strum_t *strum,
-                                          const MITMeasure_t *measure)
-{
-    const float position_range_rad = P_MAX - P_MIN;
-    const float angle_wrapped_rad = measure->fdb.pos;
-
-    if (!strum->angle_fdb_initialized)
-    {
-        strum->angle_fdb_rad = angle_wrapped_rad;
-        strum->last_angle_fdb_wrapped_rad = angle_wrapped_rad;
-        strum->angle_fdb_last_time = measure->fdb.last_fdb_time;
-        strum->angle_fdb_initialized = true;
-        return;
-    }
-
-    if (measure->fdb.last_fdb_time != strum->angle_fdb_last_time)
-    {
-        float angle_delta_rad = angle_wrapped_rad - strum->last_angle_fdb_wrapped_rad;
-
-        if (angle_delta_rad > (position_range_rad * 0.5f))
-        {
-            angle_delta_rad -= position_range_rad;
-        }
-        else if (angle_delta_rad < -(position_range_rad * 0.5f))
-        {
-            angle_delta_rad += position_range_rad;
-        }
-
-        strum->angle_fdb_rad += angle_delta_rad;
-        strum->last_angle_fdb_wrapped_rad = angle_wrapped_rad;
-        strum->angle_fdb_last_time = measure->fdb.last_fdb_time;
-    }
-}
-
-static void shoot_task_update_strum_state(shoot_task_control_t *control)
-{
-    const MITMeasure_t *measure;
-    shoot_task_strum_t *strum;
-    const uint32_t now = HAL_GetTick();
-
-    if (control == NULL)
-    {
-        return;
-    }
-
-    measure = &MIT_MOTOR_MEASURE[SHOOT_STRUM_MIT_INDEX];
-    strum = &control->strum;
-    strum->torque_set_nm = measure->set.TOR;
-    strum->feedback_valid = shoot_task_strum_online() &&
-                            measure->fdb.last_fdb_time != 0U &&
-                            (now - measure->fdb.last_fdb_time) <= SHOOT_STRUM_FDB_TIMEOUT;
-    if (strum->feedback_valid)
-    {
-        strum->speed_rad_s_raw = measure->fdb.vel_raw;
-        strum->speed_rad_s = measure->fdb.vel;
-        strum->torque_nm = measure->fdb.tor;
-    }
-    else
-    {
-        strum->speed_rad_s_raw = 0.0f;
-        strum->speed_rad_s = 0.0f;
-        strum->torque_nm = 0.0f;
-    }
 }
 
 /**
@@ -758,74 +548,20 @@ static void shoot_task_motor_init(shoot_task_motor_t *motor,
     memset(motor, 0, sizeof(*motor));
     motor->measure = measure;
     motor->direction = direction;
-    motor->speed_filter_alpha = SHOOT_FRIC_SPEED_FILTER_ALPHA;
-    motor->adrc_params.b0 = b0;
-    motor->adrc_params.response_time_s = response_time_s;
-    motor->adrc_params.observer_bandwidth_ratio = observer_ratio;
-    motor->adrc_params.tracking_gain = 0.0f;
-    motor->adrc_params.max_current = SHOOT_FRIC_MAX_CURRENT;
-    motor->adrc_params.output_rate_limit = output_rate_limit;
-    motor->adrc_params.error_linear_zone = SHOOT_FRIC_ERROR_LINEAR_ZONE;
-    motor->adrc_params.alpha1 = SHOOT_FRIC_ALPHA1;
-    motor->adrc_params.alpha2 = SHOOT_FRIC_ALPHA2;
 
-    param = shoot_task_motor_make_adrc_param(motor);
+    param.sample_time_s = (float)SHOOT_CONTROL_TIME * 0.001f;
+    param.b0 = b0;
+    param.controller_bandwidth = 5.0f / response_time_s;
+    param.observer_bandwidth_ratio = observer_ratio;
+    param.tracking_gain = 0.0f;
+    param.max_out = SHOOT_FRIC_MAX_CURRENT;
+    param.output_rate_limit = output_rate_limit;
+    param.error_linear_zone = SHOOT_FRIC_ERROR_LINEAR_ZONE;
+    param.alpha1 = SHOOT_FRIC_ALPHA1;
+    param.alpha2 = SHOOT_FRIC_ALPHA2;
 
     ADRC_init(&motor->speed_adrc, &param);
     ADRC_reset(&motor->speed_adrc, 0.0f, 0.0f);
-}
-
-static adrc_param_t shoot_task_motor_make_adrc_param(const shoot_task_motor_t *motor)
-{
-    adrc_param_t param;
-
-    param.sample_time_s = (float)SHOOT_CONTROL_TIME * 0.001f;
-    param.b0 = motor->adrc_params.b0;
-    param.controller_bandwidth = 5.0f / motor->adrc_params.response_time_s;
-    param.observer_bandwidth_ratio = motor->adrc_params.observer_bandwidth_ratio;
-    param.tracking_gain = motor->adrc_params.tracking_gain;
-    param.max_out = motor->adrc_params.max_current;
-    param.output_rate_limit = motor->adrc_params.output_rate_limit;
-    param.error_linear_zone = motor->adrc_params.error_linear_zone;
-    param.alpha1 = motor->adrc_params.alpha1;
-    param.alpha2 = motor->adrc_params.alpha2;
-    return param;
-}
-
-static bool shoot_task_motor_adrc_params_changed(const shoot_task_motor_t *motor)
-{
-    const ADRC_Config *active = &motor->speed_adrc.config;
-    const adrc_param_t next = shoot_task_motor_make_adrc_param(motor);
-
-    return active->sample_time_s != next.sample_time_s ||
-           active->b0 != next.b0 ||
-           active->controller_bandwidth != next.controller_bandwidth ||
-           active->observer_bandwidth_ratio != next.observer_bandwidth_ratio ||
-           active->tracking_gain != next.tracking_gain ||
-           active->output_min != -next.max_out ||
-           active->output_max != next.max_out ||
-           active->output_rate_limit != next.output_rate_limit ||
-           active->error_linear_zone != next.error_linear_zone ||
-           active->alpha1 != next.alpha1 ||
-           active->alpha2 != next.alpha2;
-}
-
-static void shoot_task_motor_apply_adrc_params(shoot_task_motor_t *motor)
-{
-    adrc_param_t param;
-
-    if (motor == NULL || motor->adrc_params.response_time_s <= 0.0f ||
-        motor->adrc_params.max_current <= 0.0f || motor->adrc_params.b0 <= 0.0f)
-    {
-        return;
-    }
-    if (!shoot_task_motor_adrc_params_changed(motor))
-    {
-        return;
-    }
-
-    param = shoot_task_motor_make_adrc_param(motor);
-    ADRC_set_param(&motor->speed_adrc, &param);
 }
 
 static void shoot_task_motor_reset(shoot_task_motor_t *motor)
@@ -851,15 +587,15 @@ static void shoot_task_motor_hot_reset(shoot_task_motor_t *motor)
                    motor->give_current_a * motor->direction);
 }
 
-static float shoot_task_limit_current_a(float current_a, float max_current)
+static float shoot_task_limit_current_a(float current_a)
 {
-    if (current_a > max_current)
+    if (current_a > SHOOT_FRIC_MAX_CURRENT)
     {
-        current_a = max_current;
+        current_a = SHOOT_FRIC_MAX_CURRENT;
     }
-    else if (current_a < -max_current)
+    else if (current_a < -SHOOT_FRIC_MAX_CURRENT)
     {
-        current_a = -max_current;
+        current_a = -SHOOT_FRIC_MAX_CURRENT;
     }
 
     return current_a;
@@ -926,8 +662,7 @@ static void shoot_task_motor_finalize_current(shoot_task_motor_t *motor)
         return;
     }
 
-    motor->give_current_a = shoot_task_limit_current_a(motor->give_current_a,
-                                                        motor->adrc_params.max_current);
+    motor->give_current_a = shoot_task_limit_current_a(motor->give_current_a);
     motor->give_current = shoot_task_current_a_to_current_ma(motor->give_current_a);
 }
 
@@ -940,7 +675,6 @@ static float shoot_task_motor_calc(shoot_task_motor_t *motor, float target_speed
         return 0;
     }
 
-    shoot_task_motor_apply_adrc_params(motor);
     current_output_a = ADRC_Calc(&motor->speed_adrc, motor->speed_rpm, target_speed_rpm);
     current_output_a *= motor->direction;
 
@@ -983,8 +717,7 @@ static void shoot_task_motor_apply_feedforward(shoot_task_motor_t *motor)
 
     {
         motor->give_current_a += (float)motor->ff_current * motor->direction;
-        motor->give_current_a = shoot_task_limit_current_a(motor->give_current_a,
-                                                            motor->adrc_params.max_current);
+        motor->give_current_a = shoot_task_limit_current_a(motor->give_current_a);
     }
 #else
     (void)motor;

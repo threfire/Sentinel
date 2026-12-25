@@ -16,6 +16,10 @@
 #include "pid.h"
 #include "gravity_comp.h"
 
+#ifndef GIMBAL_UNWRAP_MAX_DELTA
+#define GIMBAL_UNWRAP_MAX_DELTA 0.5f   /* 单周期连续角增量上限，超过按坏帧剔除 */
+#endif
+
 typedef enum
 {
     GIMBAL_MOTOR_RAW = 0,
@@ -54,6 +58,7 @@ typedef struct
     float relative_angle_unwrapped;  // 大 yaw 连续累计相对角度，单位 rad
     float relative_angle_feedback_last; // 大 yaw 上一帧包角反馈，单位 rad
     uint8_t relative_angle_unwrap_init; // 大 yaw 连续角累计初始化标志
+    uint8_t relative_angle_unwrap_reject; // 大 yaw 连续角离群样本连续丢弃计数
     float relative_angle_set;        // 相对角度目标值
     float relative_angle_last;       // 上一次相对角度反馈值
     float relative_speed;            // 控制用相对角速度，roll 使用一阶低通后的反馈，rad/s
@@ -154,15 +159,12 @@ typedef struct
 
 typedef struct
 {
-    uint8_t total_mode;
     bool roll_lifted;
     bool roll_target_lifted;
     bool roll_motion_active;
     bool roll_state_initialized;
     bool roll_control_allowed;
     bool roll_safe_yaw_pending;
-    bool friction_enabled;
-    bool strum_enabled;
 } gimbal_behaviour_state_t;
 
 typedef struct gimbal_control_t
@@ -175,7 +177,7 @@ typedef struct gimbal_control_t
     gimbal_step_cali_t gimbal_cali;
     gravity_comp_t gimbal_pitch_gravity_comp;
     gimbal_small_yaw_t small_yaw;
-    gimbal_motor_t roll;               // roll 轴反馈、规划位置与力矩命令
+    gimbal_motor_t roll;               // roll 轴反馈、目标与位置命令
     gimbal_target_state_t target;      // 四轴目标生成和切换历史
     gimbal_behaviour_state_t behaviour_state;
 } gimbal_control_t;
@@ -204,7 +206,7 @@ void gimbal_motor_mode_transit(gimbal_motor_t *motor);
 /** @brief 由设备反馈更新当前轴角度 rad、速度 rad/s 与有效状态。 */
 void gimbal_motor_feedback_update(gimbal_motor_t *motor, const gimbal_control_t *control);
 
-/** @brief 规划 roll 目标位置，计算并限幅 PD 与前馈合成的力矩（N*m）。 */
+/** @brief 由当前轴目标和反馈生成 MIT 位置命令。 */
 void gimbal_motor_position_control(gimbal_motor_t *motor);
 
 /** @brief 将小 yaw 原始编码值转换为相对前向零点的角度，返回 rad。 */

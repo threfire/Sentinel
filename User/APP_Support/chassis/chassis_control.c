@@ -12,12 +12,14 @@
 #include "Omni_chassis.h"
 #include "cmsis_os.h"
 #include "detect_task.h"
-#include "imu_interface.h"
+#include "hwt_imu.h"
 #include "gimbal_behaviour.h"
 #include "pid.h"
 #include "robot_param.h"
 #include "remote_control.h"
 #include "user_lib.h"
+#include "mode_manager.h"
+#include "vehicle_cmd.h"
 #include <math.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -30,12 +32,19 @@ static void chassis_body_velocity_brake_clear(chassis_move_t *chassis_move_brake
 static fp32 chassis_wz_speed_pi_calc(chassis_move_t *chassis_move_pi, fp32 target_wz, fp32 actual_wz);
 
 /**
-  * @brief          判断通用 IMU 航向角是否可用
+  * @brief          判断底盘 HWT906 航向角是否可用
   * @retval         1 表示可用，0 表示不可用
   */
-static uint8_t chassis_imu_yaw_ready(void)
+static uint8_t chassis_hwt906_yaw_ready(void)
 {
-	return imu_get_data()->ready;
+	const hwt_imu_info_t *hwt906 = hwt906_get_info();
+
+	if ((hwt906 != NULL) && (hwt906->angle.yaw_init_flag != 0u))
+	{
+		return 1u;
+	}
+
+	return 0u;
 }
 
 /**
@@ -44,7 +53,8 @@ static uint8_t chassis_imu_yaw_ready(void)
   */
 uint8_t chassis_control_online(void)
 {
-	if (toe_is_error(DBUS_TOE) != 0U) return 0u;
+	/* 遥控或主机链路至少一路在线时允许底盘控制。 */
+	if (vehicle_mode_link_ready() == 0u) return 0u;
 	if (toe_is_error(CHASSIS_MOTOR1_TOE) != 0U) return 0u;
 	if (toe_is_error(CHASSIS_MOTOR2_TOE) != 0U) return 0u;
 	if (toe_is_error(CHASSIS_MOTOR3_TOE) != 0U) return 0u;
@@ -63,18 +73,18 @@ void chassis_body_feedforward_clear(chassis_move_t *chassis_move_ff)
 
 	if (chassis_move_ff == NULL) return;
 
-	chassis_move_ff->feedforward.last_vx_plan_ff = 0.0f;
-	chassis_move_ff->feedforward.last_vy_plan_ff = 0.0f;
-	chassis_move_ff->feedforward.last_wz_plan_ff = 0.0f;
-	chassis_move_ff->feedforward.body_ff_ax = 0.0f;
-	chassis_move_ff->feedforward.body_ff_ay = 0.0f;
-	chassis_move_ff->feedforward.body_ff_alpha = 0.0f;
-	for (i = 0; i < 4; i++)
+	chassis_move_ff->last_vx_plan_ff = 0.0f;
+	chassis_move_ff->last_vy_plan_ff = 0.0f;
+	chassis_move_ff->last_wz_plan_ff = 0.0f;
+	chassis_move_ff->body_ff_ax = 0.0f;
+	chassis_move_ff->body_ff_ay = 0.0f;
+	chassis_move_ff->body_ff_alpha = 0.0f;
+	for (i = 0; i < CHASSIS_MODULE_NUM; i++)
 	{
-		chassis_move_ff->feedforward.body_ff_current[i] = 0.0f;
+		chassis_move_ff->body_ff_current[i] = 0.0f;
 	}
 	chassis_body_velocity_brake_clear(chassis_move_ff);
-	chassis_move_ff->feedforward.body_ff_init = 0u;
+	chassis_move_ff->body_ff_init = 0u;
 }
 
 /**
@@ -87,16 +97,15 @@ void chassis_zero_force_clear(chassis_move_t *chassis_move_zero)
 
 	if (chassis_move_zero == NULL) return;
 
-	chassis_move_zero->motion.vx_set = 0.0f;
-	chassis_move_zero->motion.vy_set = 0.0f;
-	chassis_move_zero->motion.wz_set = 0.0f;
-	chassis_move_zero->motion.vx_plan = 0.0f;
-	chassis_move_zero->motion.vy_plan = 0.0f;
-	chassis_move_zero->motion.wz_plan = 0.0f;
-	chassis_move_zero->motion.wz_control = 0.0f;
-	chassis_move_zero->motion.vx_plan_accel = 0.0f;
-	chassis_move_zero->motion.vy_plan_accel = 0.0f;
-	chassis_move_zero->motion.wz_plan_accel = 0.0f;
+	chassis_move_zero->vx_set = 0.0f;
+	chassis_move_zero->vy_set = 0.0f;
+	chassis_move_zero->wz_set = 0.0f;
+	chassis_move_zero->vx_plan = 0.0f;
+	chassis_move_zero->vy_plan = 0.0f;
+	chassis_move_zero->wz_plan = 0.0f;
+	chassis_move_zero->vx_plan_accel = 0.0f;
+	chassis_move_zero->vy_plan_accel = 0.0f;
+	chassis_move_zero->wz_plan_accel = 0.0f;
 	chassis_move_zero->chassis_cmd_slow_set_vx.out = 0.0f;
 	chassis_move_zero->chassis_cmd_slow_set_vy.out = 0.0f;
 	PID_clear(&chassis_move_zero->chassis_angle_pid);
@@ -104,15 +113,16 @@ void chassis_zero_force_clear(chassis_move_t *chassis_move_zero)
 	chassis_yaw_set_vel_filter_clear(chassis_move_zero);
 	chassis_body_feedforward_clear(chassis_move_zero);
 
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < CHASSIS_MODULE_NUM; i++)
 	{
 		chassis_move_zero->chassis_3508[i].speed_set = 0.0f;
 		chassis_move_zero->chassis_3508[i].give_current = 0;
-		chassis_move_zero->motor_control.model_3508_out[i] = 0.0f;
-		chassis_move_zero->motor_control.model_accel[i] = 0.0f;
-		chassis_move_zero->motor_control.model_last_speed_set[i] = 0.0f;
-		PID_clear(&chassis_move_zero->motor_speed_pid[i]);
-		chassis_move_zero->motor_control.stop_brake_active[i] = 0u;
+		chassis_move_zero->model_3508_out[i] = 0.0f;
+		chassis_move_zero->model_accel[i] = 0.0f;
+		chassis_move_zero->model_last_speed_set[i] = 0.0f;
+		chassis_move_zero->speed_pi_iout[i] = 0.0f;
+		chassis_move_zero->speed_pid_last_error[i] = 0.0f;
+		chassis_move_zero->stop_brake_active[i] = 0u;
 	}
 }
 
@@ -149,36 +159,36 @@ void chassis_body_feedforward_update(chassis_move_t *chassis_move_ff)
 	fp32 drive_y;
 	fp32 torque_z;
 	fp32 yaw_force;
-	fp32 wheel_force[4] = {0.0f};
+	fp32 wheel_force[CHASSIS_MODULE_NUM] = {0.0f};
 	const fp32 accel_limit = (CHASSIS_STOP_DECEL > CHASSIS_MAX_ACCEL) ? CHASSIS_STOP_DECEL : CHASSIS_MAX_ACCEL;
 
 	if (chassis_move_ff == NULL) return;
 
-	if (chassis_move_ff->feedforward.body_ff_init == 0u)
+	if (chassis_move_ff->body_ff_init == 0u)
 	{
-		chassis_move_ff->feedforward.last_vx_plan_ff = chassis_move_ff->motion.vx_plan;
-		chassis_move_ff->feedforward.last_vy_plan_ff = chassis_move_ff->motion.vy_plan;
-		chassis_move_ff->feedforward.last_wz_plan_ff = chassis_move_ff->motion.wz_plan;
-		chassis_move_ff->feedforward.body_ff_init = 1u;
+		chassis_move_ff->last_vx_plan_ff = chassis_move_ff->vx_plan;
+		chassis_move_ff->last_vy_plan_ff = chassis_move_ff->vy_plan;
+		chassis_move_ff->last_wz_plan_ff = chassis_move_ff->wz_plan;
+		chassis_move_ff->body_ff_init = 1u;
 		return;
 	}
 
-	ax = (chassis_move_ff->motion.vx_plan - chassis_move_ff->feedforward.last_vx_plan_ff) / CHASSIS_CONTROL_TIME;
-	ay = (chassis_move_ff->motion.vy_plan - chassis_move_ff->feedforward.last_vy_plan_ff) / CHASSIS_CONTROL_TIME;
-	alpha = (chassis_move_ff->motion.wz_plan - chassis_move_ff->feedforward.last_wz_plan_ff) / CHASSIS_CONTROL_TIME;
+	ax = (chassis_move_ff->vx_plan - chassis_move_ff->last_vx_plan_ff) / CHASSIS_CONTROL_TIME;
+	ay = (chassis_move_ff->vy_plan - chassis_move_ff->last_vy_plan_ff) / CHASSIS_CONTROL_TIME;
+	alpha = (chassis_move_ff->wz_plan - chassis_move_ff->last_wz_plan_ff) / CHASSIS_CONTROL_TIME;
 	ax = chassis_limit_abs(ax, accel_limit);
 	ay = chassis_limit_abs(ay, accel_limit);
 	alpha = chassis_limit_abs(alpha, CHASSIS_BODY_FF_YAW_ACCEL_LIMIT);
 
-	chassis_move_ff->feedforward.last_vx_plan_ff = chassis_move_ff->motion.vx_plan;
-	chassis_move_ff->feedforward.last_vy_plan_ff = chassis_move_ff->motion.vy_plan;
-	chassis_move_ff->feedforward.last_wz_plan_ff = chassis_move_ff->motion.wz_plan;
-	chassis_move_ff->motion.vx_plan_accel = ax;
-	chassis_move_ff->motion.vy_plan_accel = ay;
-	chassis_move_ff->motion.wz_plan_accel = alpha;
-	chassis_move_ff->feedforward.body_ff_ax = ax;
-	chassis_move_ff->feedforward.body_ff_ay = ay;
-	chassis_move_ff->feedforward.body_ff_alpha = alpha;
+	chassis_move_ff->last_vx_plan_ff = chassis_move_ff->vx_plan;
+	chassis_move_ff->last_vy_plan_ff = chassis_move_ff->vy_plan;
+	chassis_move_ff->last_wz_plan_ff = chassis_move_ff->wz_plan;
+	chassis_move_ff->vx_plan_accel = ax;
+	chassis_move_ff->vy_plan_accel = ay;
+	chassis_move_ff->wz_plan_accel = alpha;
+	chassis_move_ff->body_ff_ax = ax;
+	chassis_move_ff->body_ff_ay = ay;
+	chassis_move_ff->body_ff_alpha = alpha;
 
 	force_x = ROBOT_MASS * ax;
 	force_y = ROBOT_MASS * ay;
@@ -192,9 +202,9 @@ void chassis_body_feedforward_update(chassis_move_t *chassis_move_ff)
 	wheel_force[WHEEL_FRONT_207] = (0.5f * (drive_x + drive_y) - 0.25f * yaw_force) * CHASSIS_WHEEL_207_DIRECTION;
 	wheel_force[WHEEL_LEFT_208]  = (0.5f * (drive_x - drive_y) + 0.25f * yaw_force) * CHASSIS_WHEEL_208_DIRECTION;
 
-	for (uint8_t i = 0U; i < 4; i++)
+	for (uint8_t i = 0U; i < CHASSIS_MODULE_NUM; i++)
 	{
-		chassis_move_ff->feedforward.body_ff_current[i] = chassis_body_force_to_current_cmd(wheel_force[i]);
+		chassis_move_ff->body_ff_current[i] = chassis_body_force_to_current_cmd(wheel_force[i]);
 	}
 }
 
@@ -232,12 +242,12 @@ static void chassis_body_velocity_brake_clear(chassis_move_t *chassis_move_brake
 
 	if (chassis_move_brake == NULL) return;
 
-	chassis_move_brake->brake.body_vel_brake_error_vx = 0.0f;
-	chassis_move_brake->brake.body_vel_brake_error_vy = 0.0f;
-	chassis_move_brake->brake.body_vel_brake_error_wz = 0.0f;
-	for (i = 0; i < 4; i++)
+	chassis_move_brake->body_vel_brake_error_vx = 0.0f;
+	chassis_move_brake->body_vel_brake_error_vy = 0.0f;
+	chassis_move_brake->body_vel_brake_error_wz = 0.0f;
+	for (i = 0; i < CHASSIS_MODULE_NUM; i++)
 	{
-		chassis_move_brake->brake.body_vel_brake_current[i] = 0.0f;
+		chassis_move_brake->body_vel_brake_current[i] = 0.0f;
 	}
 }
 
@@ -257,7 +267,7 @@ void chassis_body_velocity_brake_update(chassis_move_t *chassis_move_brake)
 	fp32 drive_y;
 	fp32 torque_z;
 	fp32 yaw_force;
-	fp32 wheel_force[4] = {0.0f};
+	fp32 wheel_force[CHASSIS_MODULE_NUM] = {0.0f};
 	fp32 xy_speed;
 	fp32 xy_kp;
 	fp32 xy_kp_ratio;
@@ -266,7 +276,7 @@ void chassis_body_velocity_brake_update(chassis_move_t *chassis_move_brake)
 	if (chassis_move_brake == NULL) return;
 
 	chassis_body_velocity_brake_clear(chassis_move_brake);
-	xy_speed = sqrtf(chassis_move_brake->feedback.vx * chassis_move_brake->feedback.vx + chassis_move_brake->feedback.vy * chassis_move_brake->feedback.vy);
+	xy_speed = sqrtf(chassis_move_brake->vx * chassis_move_brake->vx + chassis_move_brake->vy * chassis_move_brake->vy);
 	if (xy_speed <= CHASSIS_BODY_VEL_BRAKE_LOW_SPEED)
 	{
 		xy_kp = CHASSIS_BODY_VEL_BRAKE_XY_KP_LOW;
@@ -281,22 +291,22 @@ void chassis_body_velocity_brake_update(chassis_move_t *chassis_move_brake)
 		xy_kp = CHASSIS_BODY_VEL_BRAKE_XY_KP_LOW + (CHASSIS_BODY_VEL_BRAKE_XY_KP_HIGH - CHASSIS_BODY_VEL_BRAKE_XY_KP_LOW) * xy_kp_ratio;
 	}
 
-	if (chassis_body_velocity_brake_axis_active(chassis_move_brake->motion.vx_set, chassis_move_brake->feedback.vx, CHASSIS_BODY_VEL_BRAKE_SPEED_EPS) != 0u)
+	if (chassis_body_velocity_brake_axis_active(chassis_move_brake->vx_set, chassis_move_brake->vx, CHASSIS_BODY_VEL_BRAKE_SPEED_EPS) != 0u)
 	{
-		chassis_move_brake->brake.body_vel_brake_error_vx = chassis_move_brake->motion.vx_set - chassis_move_brake->feedback.vx;
-		ax = chassis_limit_abs(chassis_move_brake->brake.body_vel_brake_error_vx * xy_kp, CHASSIS_BODY_VEL_BRAKE_ACCEL_LIMIT);
+		chassis_move_brake->body_vel_brake_error_vx = chassis_move_brake->vx_set - chassis_move_brake->vx;
+		ax = chassis_limit_abs(chassis_move_brake->body_vel_brake_error_vx * xy_kp, CHASSIS_BODY_VEL_BRAKE_ACCEL_LIMIT);
 	}
 
-	if (chassis_body_velocity_brake_axis_active(chassis_move_brake->motion.vy_set, chassis_move_brake->feedback.vy, CHASSIS_BODY_VEL_BRAKE_SPEED_EPS) != 0u)
+	if (chassis_body_velocity_brake_axis_active(chassis_move_brake->vy_set, chassis_move_brake->vy, CHASSIS_BODY_VEL_BRAKE_SPEED_EPS) != 0u)
 	{
-		chassis_move_brake->brake.body_vel_brake_error_vy = chassis_move_brake->motion.vy_set - chassis_move_brake->feedback.vy;
-		ay = chassis_limit_abs(chassis_move_brake->brake.body_vel_brake_error_vy * xy_kp, CHASSIS_BODY_VEL_BRAKE_ACCEL_LIMIT);
+		chassis_move_brake->body_vel_brake_error_vy = chassis_move_brake->vy_set - chassis_move_brake->vy;
+		ay = chassis_limit_abs(chassis_move_brake->body_vel_brake_error_vy * xy_kp, CHASSIS_BODY_VEL_BRAKE_ACCEL_LIMIT);
 	}
 
-	if ((chassis_move_brake->chassis_spin.spin_exit_transition_active == 0U) && chassis_body_velocity_brake_axis_active(chassis_move_brake->motion.wz_set, chassis_move_brake->feedback.wz, CHASSIS_BODY_VEL_BRAKE_WZ_EPS) != 0u)
+	if ((chassis_move_brake->spin_exit_transition_active == 0U) && chassis_body_velocity_brake_axis_active(chassis_move_brake->wz_set, chassis_move_brake->wz, CHASSIS_BODY_VEL_BRAKE_WZ_EPS) != 0u)
 	{
-		chassis_move_brake->brake.body_vel_brake_error_wz = chassis_move_brake->motion.wz_set - chassis_move_brake->feedback.wz;
-		alpha = chassis_limit_abs(chassis_move_brake->brake.body_vel_brake_error_wz * CHASSIS_BODY_VEL_BRAKE_WZ_KP, CHASSIS_BODY_VEL_BRAKE_WZ_ACCEL_LIMIT);
+		chassis_move_brake->body_vel_brake_error_wz = chassis_move_brake->wz_set - chassis_move_brake->wz;
+		alpha = chassis_limit_abs(chassis_move_brake->body_vel_brake_error_wz * CHASSIS_BODY_VEL_BRAKE_WZ_KP, CHASSIS_BODY_VEL_BRAKE_WZ_ACCEL_LIMIT);
 	}
 
 	force_x = ROBOT_MASS * ax;
@@ -311,10 +321,10 @@ void chassis_body_velocity_brake_update(chassis_move_t *chassis_move_brake)
 	wheel_force[WHEEL_FRONT_207] = (0.5f * (drive_x + drive_y) - 0.25f * yaw_force) * CHASSIS_WHEEL_207_DIRECTION;
 	wheel_force[WHEEL_LEFT_208]  = (0.5f * (drive_x - drive_y) + 0.25f * yaw_force) * CHASSIS_WHEEL_208_DIRECTION;
 
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < CHASSIS_MODULE_NUM; i++)
 	{
-		chassis_move_brake->brake.body_vel_brake_current[i] = chassis_limit_abs(chassis_body_force_to_current_cmd(wheel_force[i]), CHASSIS_BODY_VEL_BRAKE_CURRENT_CMD_LIMIT);
-		chassis_move_brake->feedforward.body_ff_current[i] = chassis_limit_abs(chassis_move_brake->feedforward.body_ff_current[i] + chassis_move_brake->brake.body_vel_brake_current[i], CHASSIS_BODY_FF_MAX_CURRENT_CMD);
+		chassis_move_brake->body_vel_brake_current[i] = chassis_limit_abs(chassis_body_force_to_current_cmd(wheel_force[i]), CHASSIS_BODY_VEL_BRAKE_CURRENT_CMD_LIMIT);
+		chassis_move_brake->body_ff_current[i] = chassis_limit_abs(chassis_move_brake->body_ff_current[i] + chassis_move_brake->body_vel_brake_current[i], CHASSIS_BODY_FF_MAX_CURRENT_CMD);
 	}
 #else
 	chassis_body_velocity_brake_clear(chassis_move_brake);
@@ -366,7 +376,7 @@ fp32 chassis_follow_yaw_control(chassis_move_t *chassis_move_follow, fp32 manual
 
 	if (chassis_move_follow == NULL) return 0.0f;
 
-	if ((chassis_imu_yaw_ready() == 0u) || (chassis_move_follow->chassis_yaw_motor == NULL) || (chassis_move_follow->chassis_yaw_motor->angle_offset_init == 0u))
+	if ((chassis_hwt906_yaw_ready() == 0u) || (chassis_move_follow->chassis_yaw_motor == NULL) || (chassis_move_follow->chassis_yaw_motor->angle_offset_init == 0u))
 	{
 		PID_clear(&chassis_move_follow->chassis_angle_pid);
 		chassis_wz_speed_pi_clear(chassis_move_follow);
@@ -376,9 +386,9 @@ fp32 chassis_follow_yaw_control(chassis_move_t *chassis_move_follow, fp32 manual
 
 	if (gimbal_roll_is_lifted() == false || gimbal_roll_motion_is_active())
 	{
-		chassis_move_follow->heading.chassis_yaw_target = chassis_move_follow->feedback.chassis_yaw;
-		chassis_move_follow->heading.chassis_yaw_set = chassis_move_follow->feedback.chassis_yaw;
-		chassis_move_follow->heading.chassis_yaw_set_vel = 0.0f;
+		chassis_move_follow->chassis_yaw_target = chassis_move_follow->chassis_yaw;
+		chassis_move_follow->chassis_yaw_set = chassis_move_follow->chassis_yaw;
+		chassis_move_follow->chassis_yaw_set_vel = 0.0f;
 		PID_clear(&chassis_move_follow->chassis_angle_pid);
 		chassis_wz_speed_pi_clear(chassis_move_follow);
 		chassis_yaw_set_vel_filter_clear(chassis_move_follow);
@@ -387,14 +397,18 @@ fp32 chassis_follow_yaw_control(chassis_move_t *chassis_move_follow, fp32 manual
 
 	(void)manual_wz;
 	/* 跟随使用云台实测航向，避免把云台目标轨迹延迟引入底盘环。 */
-	chassis_move_follow->heading.chassis_yaw_set = chassis_move_follow->chassis_yaw_motor->absolute_angle;
-	chassis_move_follow->heading.chassis_yaw_target = chassis_move_follow->heading.chassis_yaw_set;
-	chassis_move_follow->heading.chassis_yaw_set_vel = CHASSIS_YAW_RATE_FEEDBACK_SIGN * chassis_move_follow->chassis_yaw_motor->gyro;
-	first_order_filter_cali(&chassis_move_follow->chassis_yaw_set_vel_filter, chassis_move_follow->heading.chassis_yaw_set_vel);
-	chassis_move_follow->heading.chassis_yaw_set_vel_filtered = chassis_move_follow->chassis_yaw_set_vel_filter.out;
+	chassis_move_follow->chassis_yaw_set = chassis_move_follow->chassis_yaw_motor->absolute_angle;
+	chassis_move_follow->chassis_yaw_target = chassis_move_follow->chassis_yaw_set;
+	chassis_move_follow->chassis_yaw_set_vel = CHASSIS_YAW_RATE_FEEDBACK_SIGN * chassis_move_follow->chassis_yaw_motor->gyro;
+	first_order_filter_cali(&chassis_move_follow->chassis_yaw_set_vel_filter, chassis_move_follow->chassis_yaw_set_vel);
+	chassis_move_follow->chassis_yaw_set_vel_filtered = chassis_move_follow->chassis_yaw_set_vel_filter.out;
 
-	pd_out = chassis_angle_pd_calc(&chassis_move_follow->chassis_angle_pid, chassis_move_follow->feedback.chassis_yaw, chassis_move_follow->heading.chassis_yaw_set, 1u, chassis_move_follow->heading.chassis_yaw_set_vel_filtered, chassis_move_follow->feedback.chassis_yaw_rate_filtered);
+	pd_out = chassis_angle_pd_calc(&chassis_move_follow->chassis_angle_pid, chassis_move_follow->chassis_yaw, chassis_move_follow->chassis_yaw_set, 1u, chassis_move_follow->chassis_yaw_set_vel_filtered, chassis_move_follow->chassis_yaw_rate_filtered);
 	wz_cmd = pd_out;
+	if (chassis_move_follow->spin_exit_transition_active == 0U)
+	{
+		wz_cmd += chassis_wz_speed_pi_calc(chassis_move_follow, pd_out, chassis_move_follow->wz);
+	}
 	wz_cmd = chassis_limit_abs(wz_cmd, CHASSIS_WZ_MAX_SPEED);
 	if (fabsf(wz_cmd) < CHASSIS_WZ_OUTPUT_DEADBAND)
 	{
@@ -413,31 +427,50 @@ fp32 chassis_yaw_hold_control(chassis_move_t *chassis_move_yaw_hold, fp32 manual
 	fp32 yaw_rate_set;
 	fp32 pd_out;
 	fp32 wz_cmd;
+	fp32 wz_limit;
 
 	if (chassis_move_yaw_hold == NULL) return 0.0f;
 
-	if (chassis_imu_yaw_ready() == 0u)
+	/* 被动 YAW_HOLD：不主动锁角度；若主机给角速度则按开环角速度输出，不给则输出 0。
+	 * 模式4(CRUISE) 的 chassis_yaw_rate_rps 为 0，行为仍是只平移、航向不主动纠偏；
+	 * 模式6 由主机 yaw_rate 驱动旋转/对准，但零指令时不再主动保持固定航向。 */
+	if (chassis_behaviour_command()->yaw_hold_passive != 0u)
 	{
 		PID_clear(&chassis_move_yaw_hold->chassis_angle_pid);
-		chassis_move_yaw_hold->heading.chassis_yaw_target = chassis_move_yaw_hold->feedback.chassis_yaw;
-		chassis_move_yaw_hold->heading.chassis_yaw_set = chassis_move_yaw_hold->feedback.chassis_yaw;
-		chassis_move_yaw_hold->heading.chassis_yaw_set_vel = 0.0f;
+		chassis_move_yaw_hold->chassis_yaw_target = chassis_move_yaw_hold->chassis_yaw;
+		chassis_move_yaw_hold->chassis_yaw_set = chassis_move_yaw_hold->chassis_yaw;
+		chassis_move_yaw_hold->chassis_yaw_set_vel = manual_wz;
+		chassis_yaw_set_vel_filter_clear(chassis_move_yaw_hold);
+		return fp32_constrain(manual_wz, -CHASSIS_WZ_MAX_SPEED, CHASSIS_WZ_MAX_SPEED);
+	}
+
+	if (chassis_hwt906_yaw_ready() == 0u)
+	{
+		PID_clear(&chassis_move_yaw_hold->chassis_angle_pid);
+		chassis_move_yaw_hold->chassis_yaw_target = chassis_move_yaw_hold->chassis_yaw;
+		chassis_move_yaw_hold->chassis_yaw_set = chassis_move_yaw_hold->chassis_yaw;
+		chassis_move_yaw_hold->chassis_yaw_set_vel = 0.0f;
 		chassis_yaw_set_vel_filter_clear(chassis_move_yaw_hold);
 		return 0.0f;
 	}
 
-	yaw_rate_set = -manual_wz * CHASSIS_YAW_HOLD_RC_SEN;
-	yaw_rate_set = chassis_limit_wz_by_lateral_accel(chassis_move_yaw_hold->motion.vx_plan, chassis_move_yaw_hold->motion.vy_plan, yaw_rate_set);
+	/* 模式层已把遥控通道换算为角速度（rad/s），这里直接使用。 */
+	yaw_rate_set = manual_wz;
+	yaw_rate_set = chassis_limit_wz_by_lateral_accel(chassis_move_yaw_hold->vx_plan, chassis_move_yaw_hold->vy_plan, yaw_rate_set);
 	yaw_rate_set = fp32_constrain(yaw_rate_set, -CHASSIS_WZ_MAX_SPEED, CHASSIS_WZ_MAX_SPEED);
 
-	chassis_move_yaw_hold->heading.chassis_yaw_target += yaw_rate_set * CHASSIS_CONTROL_TIME;
-	chassis_move_yaw_hold->heading.chassis_yaw_set = chassis_move_yaw_hold->heading.chassis_yaw_target;
-	chassis_move_yaw_hold->heading.chassis_yaw_set_vel = yaw_rate_set;
-	first_order_filter_cali(&chassis_move_yaw_hold->chassis_yaw_set_vel_filter, chassis_move_yaw_hold->heading.chassis_yaw_set_vel);
-	chassis_move_yaw_hold->heading.chassis_yaw_set_vel_filtered = chassis_move_yaw_hold->chassis_yaw_set_vel_filter.out;
+	chassis_move_yaw_hold->chassis_yaw_target += yaw_rate_set * CHASSIS_CONTROL_TIME;
+	chassis_move_yaw_hold->chassis_yaw_set = chassis_move_yaw_hold->chassis_yaw_target;
+	chassis_move_yaw_hold->chassis_yaw_set_vel = yaw_rate_set;
+	first_order_filter_cali(&chassis_move_yaw_hold->chassis_yaw_set_vel_filter, chassis_move_yaw_hold->chassis_yaw_set_vel);
+	chassis_move_yaw_hold->chassis_yaw_set_vel_filtered = chassis_move_yaw_hold->chassis_yaw_set_vel_filter.out;
 
-	pd_out = chassis_angle_pd_calc(&chassis_move_yaw_hold->chassis_angle_pid, chassis_move_yaw_hold->feedback.chassis_yaw, chassis_move_yaw_hold->heading.chassis_yaw_set, 0u, chassis_move_yaw_hold->heading.chassis_yaw_set_vel_filtered, chassis_move_yaw_hold->feedback.chassis_yaw_rate_filtered);
-	wz_cmd = chassis_limit_abs(pd_out, CHASSIS_WZ_MAX_SPEED);
+	pd_out = chassis_angle_pd_calc(&chassis_move_yaw_hold->chassis_angle_pid, chassis_move_yaw_hold->chassis_yaw, chassis_move_yaw_hold->chassis_yaw_set, 0u, chassis_move_yaw_hold->chassis_yaw_set_vel_filtered, chassis_move_yaw_hold->chassis_yaw_rate_filtered);
+	/* [主机导航模式] 只平移时底盘只需微纠偏：输出限幅到 1.0 rad/s。
+	 * 任何航向估计异常最坏也只是慢转，不会再像 probe_2301 那样打满 3.28 rad/s
+	 * 把整车转飞、把 LIO 甩丢。 */
+	wz_limit = CHASSIS_WZ_MAX_SPEED;
+	wz_cmd = chassis_limit_abs(pd_out, wz_limit);
 	if (fabsf(wz_cmd) < CHASSIS_WZ_OUTPUT_DEADBAND)
 	{
 		wz_cmd = 0.0f;
@@ -471,7 +504,7 @@ void chassis_wz_speed_pi_clear(chassis_move_t *chassis_move_clear)
 {
 	if (chassis_move_clear == NULL) return;
 
-	chassis_move_clear->heading.wz_speed_pi_iout = 0.0f;
+	chassis_move_clear->wz_speed_pi_iout = 0.0f;
 }
 
 void chassis_yaw_set_vel_filter_clear(chassis_move_t *chassis_move_clear)
@@ -479,7 +512,7 @@ void chassis_yaw_set_vel_filter_clear(chassis_move_t *chassis_move_clear)
 	if (chassis_move_clear == NULL) return;
 
 	first_order_filter_init(&chassis_move_clear->chassis_yaw_set_vel_filter, CHASSIS_CONTROL_TIME, &chassis_yaw_set_vel_filter_tau);
-	chassis_move_clear->heading.chassis_yaw_set_vel_filtered = 0.0f;
+	chassis_move_clear->chassis_yaw_set_vel_filtered = 0.0f;
 }
 
 /**
@@ -492,25 +525,19 @@ static fp32 chassis_wz_speed_pi_calc(chassis_move_t *chassis_move_pi, fp32 targe
 	fp32 iout_candidate;
 	fp32 out_raw;
 	fp32 out;
-	fp32 wz_limit;
-	fp32 min_out;
-	fp32 max_out;
 
 	if (chassis_move_pi == NULL) return 0.0f;
 
 	error_wz = target_wz - actual_wz;
-	wz_limit = chassis_limit_wz_by_lateral_accel(chassis_move_pi->motion.vx_plan, chassis_move_pi->motion.vy_plan, CHASSIS_WZ_MAX_SPEED);
-	min_out = fmaxf(-CHASSIS_WZ_SPEED_PI_MAX_OUT, -wz_limit - target_wz);
-	max_out = fminf(CHASSIS_WZ_SPEED_PI_MAX_OUT, wz_limit - target_wz);
-	iout_candidate = chassis_move_pi->heading.wz_speed_pi_iout + CHASSIS_WZ_SPEED_PI_KI * error_wz * CHASSIS_CONTROL_TIME;
+	iout_candidate = chassis_move_pi->wz_speed_pi_iout + CHASSIS_WZ_SPEED_PI_KI * error_wz * CHASSIS_CONTROL_TIME;
 	iout_candidate = chassis_limit_abs(iout_candidate, CHASSIS_WZ_SPEED_PI_MAX_IOUT);
 	out_raw = CHASSIS_WZ_SPEED_PI_KP * error_wz + iout_candidate;
-	out = fp32_constrain(out_raw, min_out, max_out);
+	out = chassis_limit_abs(out_raw, CHASSIS_WZ_SPEED_PI_MAX_OUT);
 
-	/* 修正量限幅和整车角速度限幅共同决定积分冻结边界。 */
-	if (!((out_raw > max_out && error_wz > 0.0f) || (out_raw < min_out && error_wz < 0.0f)))
+	/* 修正量饱和且误差仍推动同向时冻结积分，误差反向时允许积分释放。 */
+	if (!((out_raw > CHASSIS_WZ_SPEED_PI_MAX_OUT && error_wz > 0.0f) || (out_raw < -CHASSIS_WZ_SPEED_PI_MAX_OUT && error_wz < 0.0f)))
 	{
-		chassis_move_pi->heading.wz_speed_pi_iout = iout_candidate;
+		chassis_move_pi->wz_speed_pi_iout = iout_candidate;
 	}
 
 	return out;
@@ -583,6 +610,26 @@ fp32 chassis_s_curve_update(fp32 cmd, fp32 *plan, fp32 *accel, fp32 max_speed, f
 }
 
 /**
+  * @brief          计算单个底盘电机速度 PID 输出
+  * @retval         速度环输出
+  */
+static fp32 chassis_speed_pi_calc(chassis_move_t *chassis_move_pi, uint8_t motor_idx, fp32 error_v)
+{
+	fp32 error_d;
+	fp32 out;
+
+	if (chassis_move_pi == NULL || motor_idx >= CHASSIS_MODULE_NUM) return 0.0f;
+
+	chassis_move_pi->speed_pi_iout[motor_idx] += CHASSIS_SPEED_PI_KI * error_v * CHASSIS_CONTROL_TIME;
+	chassis_move_pi->speed_pi_iout[motor_idx] = chassis_limit_abs(chassis_move_pi->speed_pi_iout[motor_idx], CHASSIS_SPEED_PI_MAX_IOUT);
+	error_d = -(chassis_move_pi->chassis_3508[motor_idx].speed_filtered - chassis_move_pi->speed_pid_last_error[motor_idx]) / CHASSIS_CONTROL_TIME;
+	chassis_move_pi->speed_pid_last_error[motor_idx] = chassis_move_pi->chassis_3508[motor_idx].speed_filtered;
+	out = CHASSIS_SPEED_PI_KP * error_v + chassis_move_pi->speed_pi_iout[motor_idx] + CHASSIS_SPEED_PI_KD * error_d;
+
+	return chassis_limit_abs(out, CHASSIS_SPEED_PI_MAX_OUT);
+}
+
+/**
   * @brief          判断底盘是否处于零速目标
   * @retval         1 表示零速目标，0 表示存在运动目标
   */
@@ -590,7 +637,7 @@ static uint8_t chassis_zero_speed_set(const chassis_move_t *chassis_move_zero_ch
 {
 	if (chassis_move_zero_check == NULL) return 0u;
 
-	if ((fabsf(chassis_move_zero_check->motion.vx_set) < 0.0001f) && (fabsf(chassis_move_zero_check->motion.vy_set) < 0.0001f) && (fabsf(chassis_move_zero_check->motion.wz_set) < 0.0001f))
+	if ((fabsf(chassis_move_zero_check->vx_set) < 0.0001f) && (fabsf(chassis_move_zero_check->vy_set) < 0.0001f) && (fabsf(chassis_move_zero_check->wz_set) < 0.0001f))
 	{
 		return 1u;
 	}
@@ -604,6 +651,7 @@ static uint8_t chassis_zero_speed_set(const chassis_move_t *chassis_move_zero_ch
   */
 static fp32 Model_Based_Control(uint8_t motor_idx, fp32 set_speed, fp32 ref_speed)
 {
+	fp32 error_v = set_speed - ref_speed;
 	fp32 accel_raw = 0.0f;
 	fp32 I_accel = 0.0f;
 	fp32 I_viscous = 0.0f;
@@ -616,45 +664,50 @@ static fp32 Model_Based_Control(uint8_t motor_idx, fp32 set_speed, fp32 ref_spee
 	uint8_t brake_mode = 0u;
 	uint8_t zero_speed_target;
 
-	if (motor_idx >= 4) return 0.0f;
+	if (motor_idx >= CHASSIS_MODULE_NUM) return 0.0f;
 	zero_speed_target = chassis_zero_speed_set(&chassis_move);
 	if (zero_speed_target == 0u)
 	{
-		chassis_move.motor_control.stop_brake_active[motor_idx] = 0u;
+		chassis_move.stop_brake_active[motor_idx] = 0u;
 	}
-	else if (chassis_move.motor_control.stop_brake_active[motor_idx] == 2u)
+	else if (chassis_move.stop_brake_active[motor_idx] == 2u)
 	{
 		return 0.0f;
 	}
 
 	if ((zero_speed_target != 0u) && (fabsf(set_speed) < 0.0001f) && (fabsf(ref_speed) < CHASSIS_BRAKE_RELEASE_SPEED_EPS))
 	{
-		chassis_move.motor_control.model_accel[motor_idx] = 0.0f;
-		chassis_move.motor_control.model_last_speed_set[motor_idx] = 0.0f;
-		PID_clear(&chassis_move.motor_speed_pid[motor_idx]);
-		chassis_move.motor_control.stop_brake_active[motor_idx] = 2u;
+		chassis_move.model_accel[motor_idx] = 0.0f;
+		chassis_move.model_last_speed_set[motor_idx] = 0.0f;
+		chassis_move.speed_pi_iout[motor_idx] = 0.0f;
+		chassis_move.speed_pid_last_error[motor_idx] = 0.0f;
+		chassis_move.stop_brake_active[motor_idx] = 2u;
 		return 0.0f;
 	}
 
-	accel_raw = (set_speed - chassis_move.motor_control.model_last_speed_set[motor_idx]) / CHASSIS_CONTROL_TIME;
+	accel_raw = (set_speed - chassis_move.model_last_speed_set[motor_idx]) / CHASSIS_CONTROL_TIME;
 	if ((fabsf(ref_speed) >= CHASSIS_BRAKE_ENTER_SPEED_EPS) && (((accel_raw * ref_speed) < 0.0f) || (zero_speed_target != 0u)))
 	{
-		chassis_move.motor_control.stop_brake_active[motor_idx] = 1u;
+		chassis_move.stop_brake_active[motor_idx] = 1u;
 	}
-	else if ((chassis_move.motor_control.stop_brake_active[motor_idx] != 0u) && ((fabsf(set_speed) >= 0.0001f) || (fabsf(ref_speed) < CHASSIS_BRAKE_RELEASE_SPEED_EPS)))
+	else if ((chassis_move.stop_brake_active[motor_idx] != 0u) && ((fabsf(set_speed) >= 0.0001f) || (fabsf(ref_speed) < CHASSIS_BRAKE_RELEASE_SPEED_EPS)))
 	{
-		chassis_move.motor_control.stop_brake_active[motor_idx] = 0u;
+		chassis_move.stop_brake_active[motor_idx] = 0u;
 	}
-	brake_mode = chassis_move.motor_control.stop_brake_active[motor_idx];
+	brake_mode = chassis_move.stop_brake_active[motor_idx];
 
 	if (brake_mode != 0u)
 	{
 		friction_ff_scale = CHASSIS_BRAKE_FRICTION_FF_SCALE;
 	}
+	if (chassis_behaviour_command()->nav_ff_boost != 0u)
+	{
+		friction_ff_scale *= CHASSIS_HOST_NAV_FRICTION_FF_SCALE;
+	}
 
-	chassis_move.motor_control.model_last_speed_set[motor_idx] = set_speed;
+	chassis_move.model_last_speed_set[motor_idx] = set_speed;
 
-	I_accel = chassis_move.feedforward.body_ff_current[motor_idx];
+	I_accel = chassis_move.body_ff_current[motor_idx];
 	if (zero_speed_target == 0u)
 	{
 		I_viscous = friction_ff_scale * CHASSIS_FF_VISCOUS_GAIN * set_speed;
@@ -666,7 +719,7 @@ static fp32 Model_Based_Control(uint8_t motor_idx, fp32 set_speed, fp32 ref_spee
 		I_brake = -(CHASSIS_BRAKE_FF_CURRENT_A / CHASSIS_CURRENT_CMD_TO_A) * tanhf(ref_speed / CHASSIS_BRAKE_FF_SPEED_EPS);
 	}
 
-	I_pi = PID_Calc(&chassis_move.motor_speed_pid[motor_idx], ref_speed, set_speed);
+	I_pi = chassis_speed_pi_calc(&chassis_move, motor_idx, error_v);
 	out = I_accel + I_viscous + I_coulomb + I_static + I_brake + I_pi;
 
 	if (out > M3505_MOTOR_SPEED_PID_MAX_OUT)
@@ -693,7 +746,7 @@ static void PID_Calc_Jump(chassis_move_t *chassis_pid_calc)
 
 	if (chassis_pid_calc == NULL) return;
 
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < CHASSIS_MODULE_NUM; i++)
 	{
 		if (chassis_pid_calc->chassis_mode == CHASSIS_VECTOR_NO_MOVE)
 		{
@@ -705,8 +758,9 @@ static void PID_Calc_Jump(chassis_move_t *chassis_pid_calc)
 		}
 		if ((chassis_zero_speed_set(chassis_pid_calc) != 0u) && (fabsf(chassis_pid_calc->chassis_3508[i].speed_set) < 0.0001f) && (fabsf(chassis_pid_calc->chassis_3508[i].speed_filtered) < CHASSIS_BRAKE_RELEASE_SPEED_EPS))
 		{
-			chassis_pid_calc->motor_control.model_accel[i] = 0.0f;
-			chassis_pid_calc->motor_control.model_last_speed_set[i] = 0.0f;
+			chassis_pid_calc->model_accel[i] = 0.0f;
+			chassis_pid_calc->model_last_speed_set[i] = 0.0f;
+			chassis_pid_calc->speed_pid_last_error[i] = 0.0f;
 		}
 	}
 
@@ -724,36 +778,37 @@ static void PID_Calc_Jump(chassis_move_t *chassis_pid_calc)
 
 	if (zero_speed_i_clear_count >= CHASSIS_ZERO_SPEED_I_CLEAR_CYCLES)
 	{
-		for (i = 0; i < 4; i++)
+		for (i = 0; i < CHASSIS_MODULE_NUM; i++)
 		{
-			PID_clear(&chassis_pid_calc->motor_speed_pid[i]);
-			chassis_pid_calc->motor_control.model_accel[i] = 0.0f;
-			chassis_pid_calc->motor_control.model_last_speed_set[i] = 0.0f;
+			chassis_pid_calc->speed_pi_iout[i] = 0.0f;
+			chassis_pid_calc->speed_pid_last_error[i] = 0.0f;
+			chassis_pid_calc->model_accel[i] = 0.0f;
+			chassis_pid_calc->model_last_speed_set[i] = 0.0f;
 		}
 	}
 
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < CHASSIS_MODULE_NUM; i++)
 	{
-		chassis_pid_calc->motor_control.model_3508_out[i] = Model_Based_Control(i, chassis_pid_calc->chassis_3508[i].speed_set, chassis_pid_calc->chassis_3508[i].speed_filtered);
+		chassis_pid_calc->model_3508_out[i] = Model_Based_Control(i, chassis_pid_calc->chassis_3508[i].speed_set, chassis_pid_calc->chassis_3508[i].speed_filtered);
 	}
 }
 
 static void chassis_dynamic_current_limit_update(chassis_move_t *chassis_move_limit)
 {
-	fp32 demand_a[4] = {0.0f};
+	fp32 demand_a[CHASSIS_MODULE_NUM] = {0.0f};
 	fp32 total_demand_a = 0.0f;
 	fp32 max_step_a = CHASSIS_CURRENT_LIMIT_SLEW_A_PER_S * CHASSIS_CONTROL_TIME;
 	uint8_t i;
 
 	if (chassis_move_limit == NULL) return;
 
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < CHASSIS_MODULE_NUM; i++)
 	{
-		demand_a[i] = fabsf(chassis_move_limit->motor_control.model_3508_out[i]) * CHASSIS_CURRENT_CMD_TO_A;
+		demand_a[i] = fabsf(chassis_move_limit->model_3508_out[i]) * CHASSIS_CURRENT_CMD_TO_A;
 		total_demand_a += demand_a[i];
 	}
 
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < CHASSIS_MODULE_NUM; i++)
 	{
 		fp32 target_limit_a = CHASSIS_CURRENT_BASE_LIMIT_A;
 		fp32 limit_step_a;
@@ -764,13 +819,19 @@ static void chassis_dynamic_current_limit_update(chassis_move_t *chassis_move_li
 			target_limit_a += CHASSIS_CURRENT_DYNAMIC_POOL_A * demand_a[i] / total_demand_a;
 		}
 
-		target_limit_a = fp32_constrain(target_limit_a, CHASSIS_CURRENT_BASE_LIMIT_A, CHASSIS_CURRENT_SINGLE_MAX_A);
-		limit_step_a = fp32_constrain(target_limit_a - chassis_move_limit->motor_control.last_motor_current_limit_a[i], -max_step_a, max_step_a);
-		chassis_move_limit->motor_control.motor_current_limit_a[i] = chassis_move_limit->motor_control.last_motor_current_limit_a[i] + limit_step_a;
-		chassis_move_limit->motor_control.last_motor_current_limit_a[i] = chassis_move_limit->motor_control.motor_current_limit_a[i];
+		/* 制动实验：默认 0，不改变现有行为；启用后放宽刹车可用电流。 */
+		if (chassis_move_limit->stop_brake_active[i] != 0u)
+		{
+			target_limit_a += CHASSIS_BRAKE_CURRENT_EXTRA_A;
+		}
 
-		limit_cmd = chassis_move_limit->motor_control.motor_current_limit_a[i] / CHASSIS_CURRENT_CMD_TO_A;
-		chassis_move_limit->motor_control.model_3508_out[i] = fp32_constrain(chassis_move_limit->motor_control.model_3508_out[i], -limit_cmd, limit_cmd);
+		target_limit_a = fp32_constrain(target_limit_a, CHASSIS_CURRENT_BASE_LIMIT_A, CHASSIS_CURRENT_SINGLE_MAX_A);
+		limit_step_a = fp32_constrain(target_limit_a - chassis_move_limit->last_motor_current_limit_a[i], -max_step_a, max_step_a);
+		chassis_move_limit->motor_current_limit_a[i] = chassis_move_limit->last_motor_current_limit_a[i] + limit_step_a;
+		chassis_move_limit->last_motor_current_limit_a[i] = chassis_move_limit->motor_current_limit_a[i];
+
+		limit_cmd = chassis_move_limit->motor_current_limit_a[i] / CHASSIS_CURRENT_CMD_TO_A;
+		chassis_move_limit->model_3508_out[i] = fp32_constrain(chassis_move_limit->model_3508_out[i], -limit_cmd, limit_cmd);
 	}
 }
 
@@ -779,35 +840,21 @@ static void chassis_dynamic_current_limit_update(chassis_move_t *chassis_move_li
   */
 void chassis_wheel_control_update(chassis_move_t *chassis_move_control_loop)
 {
-	fp32 wheel_speed[4] = {0.0f};
+	fp32 wheel_speed[CHASSIS_MODULE_NUM] = {0.0f};
 	uint8_t i;
 
-	if (chassis_move_control_loop == NULL) return;
+	chas_inv_cal(chassis_move_control_loop->vx_plan, chassis_move_control_loop->vy_plan, chassis_move_control_loop->wz_plan, wheel_speed);
 
-	/* 前馈已由规划目标计算完成，速度修正只叠加到四轮逆解输入。 */
-	chassis_move_control_loop->motion.wz_control = chassis_move_control_loop->motion.wz_plan;
-	if ((chassis_move_control_loop->chassis_mode == CHASSIS_VECTOR_FOLLOW_GIMBAL_YAW) &&
-		(chassis_move_control_loop->chassis_spin.spin_exit_transition_active == 0U) && (fabsf(chassis_move_control_loop->motion.wz_plan) >= 0.0001f))
-	{
-		chassis_move_control_loop->motion.wz_control += chassis_wz_speed_pi_calc(chassis_move_control_loop, chassis_move_control_loop->motion.wz_plan, chassis_move_control_loop->feedback.wz);
-	}
-	else
-	{
-		chassis_wz_speed_pi_clear(chassis_move_control_loop);
-	}
-
-	chas_inv_cal(chassis_move_control_loop->motion.vx_plan, chassis_move_control_loop->motion.vy_plan, chassis_move_control_loop->motion.wz_control, wheel_speed);
-
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < CHASSIS_MODULE_NUM; i++)
 	{
 		chassis_move_control_loop->chassis_3508[i].speed_set = wheel_speed[i];
 	}
 
 	PID_Calc_Jump(chassis_move_control_loop);
 	chassis_dynamic_current_limit_update(chassis_move_control_loop);
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < CHASSIS_MODULE_NUM; i++)
 	{
-		chassis_move_control_loop->chassis_3508[i].give_current = (int16_t)chassis_move_control_loop->motor_control.model_3508_out[i];
+		chassis_move_control_loop->chassis_3508[i].give_current = (int16_t)chassis_move_control_loop->model_3508_out[i];
 	}
 	chassis_power_control(chassis_move_control_loop);
 }

@@ -7,11 +7,19 @@
 #define MOTOR_FEEDBACK_H
 
 #include <stdint.h>
-#include "cmsis_compiler.h"
+
+/* [GCC 移植] ARMCC 的 __packed 放在 struct 前有效；GCC 下 HAL 把 __packed 定义成
+ * __attribute__((packed))，放在这个位置会被忽略（编译警告但布局不生效）。
+ * 改用 #pragma pack，ARMCC 与 GCC 都生效，结构与原来逐字节一致。 */
+#if defined(__GNUC__)
+#undef __packed
+#define __packed
+#pragma pack(push, 1)
+#endif
 
 typedef struct
 {
-    __PACKED_STRUCT
+    __packed struct
     {
         int id;
         int state;
@@ -30,7 +38,7 @@ typedef struct
         float t_motor;
         uint32_t last_fdb_time;
     } fdb;
-    __PACKED_STRUCT
+    __packed struct
     {
         float KP;
         float KD;
@@ -38,7 +46,7 @@ typedef struct
         float VEL;
         float TOR;
     } set;
-    __PACKED_STRUCT
+    __packed struct
     {
         float P_min;
         float P_max;
@@ -52,6 +60,13 @@ typedef struct
         float T_max;
     } param;
 } MITMeasure_t;
+
+#if defined(__GNUC__)
+#pragma pack(pop)
+#undef __packed
+#define __packed __attribute__((packed))
+#endif
+
 
 typedef struct
 {

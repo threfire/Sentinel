@@ -11,8 +11,7 @@
 #include "safewarning.h"
 #include "hwt_imu.h"
 #include "vofa.h"
-#include "chassis_identification.h"
-#include "gimbal_task.h"
+#include "flash_log.h"
 #include "ws2812.h"
 #include "task.h"
 service_control_t service_control;
@@ -45,6 +44,7 @@ static void service_task(void *pvParameters)
     vTaskDelay(SERVICE_TASK_INIT_TIME);
 		Beep_Init();
 		hwt_imu_init();
+		flash_log_init();
 		Beep_Play(BEEP_POWER_ON);
     WS2812_Ctrl(0U, 0U, 0U);
     service_control.service_time = 0;
@@ -55,8 +55,7 @@ static void service_task(void *pvParameters)
       service_control.service_time += SERVICE_CONTROL_TIME;
 			Beep_Task();
 			VOFA_ServiceSend();
-			chassis_identification_service();
-			gravity_comp_service(&gimbal_control.gimbal_pitch_gravity_comp);
+			flash_log_service();
 
 			vTaskDelay(SERVICE_CONTROL_TIME);
     }

@@ -340,7 +340,7 @@
               <MiscControls>--wchar32 --enum_is_int</MiscControls>
               <Define>USE_HAL_DRIVER,STM32H723xx,USE_PWR_LDO_SUPPLY</Define>
               <Undefine></Undefine>
-              <IncludePath>../Core/Inc;../Drivers/STM32H7xx_HAL_Driver/Inc;../Drivers/STM32H7xx_HAL_Driver/Inc/Legacy;../Drivers/CMSIS/Device/ST/STM32H7xx/Include;../Drivers/CMSIS/Include;../Middlewares/Third_Party/FreeRTOS/Source/include;../Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2;../Middlewares/Third_Party/FreeRTOS/Source/portable/RVDS/ARM_CM4F;../Drivers/CMSIS/RTOS2/Include;../User/APP;../User/APP_Support;../User/APP_Support/common;../User/APP_Support/gimbal;../User/APP_Support/chassis;../User/APP_Support/shoot;../User/APP_Support/power_control;../User/BSP;../User/Devices;../User/Algorithm;../User/Algorithm/Include;../User/Algorithm/cmsis_dsp/Include;../User/Communication/core;../User/Communication/channel/gimbal;../User/Communication/channel/camera;../User/Communication/channel/time_sync;../User/Communication/example/device;../User/Communication/example/shared;../USB_DEVICE/App;../USB_DEVICE/Target;../Middlewares/ST/STM32_USB_Device_Library/Core/Inc;../Middlewares/ST/STM32_USB_Device_Library/Class/CDC/Inc</IncludePath>
+              <IncludePath>../Core/Inc;../Drivers/STM32H7xx_HAL_Driver/Inc;../Drivers/STM32H7xx_HAL_Driver/Inc/Legacy;../Drivers/CMSIS/Device/ST/STM32H7xx/Include;../Drivers/CMSIS/Include;../Middlewares/Third_Party/FreeRTOS/Source/include;../Middlewares/Third_Party/FreeRTOS/Source/CMSIS_RTOS_V2;../Middlewares/Third_Party/FreeRTOS/Source/portable/RVDS/ARM_CM4F;../Drivers/CMSIS/RTOS2/Include;../User/APP;../User/APP_Support;../User/APP_Support/common;../User/APP_Support/mode;../User/APP_Support/gimbal;../User/APP_Support/chassis;../User/APP_Support/shoot;../User/APP_Support/power_control;../User/BSP;../User/Devices;../User/Algorithm;../User/Algorithm/Include;../User/Communication/core;../User/Communication/channel/gimbal;../User/Communication/channel/camera;../User/Communication/channel/time_sync;../User/Communication/example/device;../User/Communication/example/shared;../User/Communication/legacy;../USB_DEVICE/App;../USB_DEVICE/Target;../Middlewares/ST/STM32_USB_Device_Library/Core/Inc;../Middlewares/ST/STM32_USB_Device_Library/Class/CDC/Inc</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -1337,6 +1337,11 @@
               <FilePath>..\User\APP_Support\common\robot_map.h</FilePath>
             </File>
             <File>
+              <FileName>vehicle_cmd.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\User\APP_Support\common\vehicle_cmd.h</FilePath>
+            </File>
+            <File>
               <FileName>robot_param.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\User\APP_Support\common\robot_param.h</FilePath>
@@ -1360,6 +1365,16 @@
               <FileName>struct_typedef.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\User\APP_Support\common\struct_typedef.h</FilePath>
+            </File>
+            <File>
+              <FileName>flash_log.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\User\APP_Support\common\flash_log.c</FilePath>
+            </File>
+            <File>
+              <FileName>flash_log.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\User\APP_Support\common\flash_log.h</FilePath>
             </File>
           </Files>
         </Group>
@@ -1405,16 +1420,6 @@
               <FileName>chassis_control.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\User\APP_Support\chassis\chassis_control.h</FilePath>
-            </File>
-            <File>
-              <FileName>chassis_navigation.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\User\APP_Support\chassis\chassis_navigation.c</FilePath>
-            </File>
-            <File>
-              <FileName>chassis_navigation.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\User\APP_Support\chassis\chassis_navigation.h</FilePath>
             </File>
           </Files>
         </Group>
@@ -1504,6 +1509,41 @@
           </Files>
         </Group>
         <Group>
+          <GroupName>APP_Support/mode</GroupName>
+          <Files>
+            <File>
+              <FileName>host_mode.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\User\APP_Support\mode\host_mode.c</FilePath>
+            </File>
+            <File>
+              <FileName>host_mode.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\User\APP_Support\mode\host_mode.h</FilePath>
+            </File>
+            <File>
+              <FileName>mode_manager.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\User\APP_Support\mode\mode_manager.c</FilePath>
+            </File>
+            <File>
+              <FileName>mode_manager.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\User\APP_Support\mode\mode_manager.h</FilePath>
+            </File>
+            <File>
+              <FileName>rc_mode.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\User\APP_Support\mode\rc_mode.c</FilePath>
+            </File>
+            <File>
+              <FileName>rc_mode.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\User\APP_Support\mode\rc_mode.h</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
           <GroupName>Communication</GroupName>
           <Files>
             <File>
@@ -1545,6 +1585,16 @@
               <FileName>time_sync_channel.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\User\Communication\channel\time_sync\time_sync_channel.c</FilePath>
+            </File>
+            <File>
+              <FileName>legacy_proto.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\User\Communication\legacy\legacy_proto.c</FilePath>
+            </File>
+            <File>
+              <FileName>legacy_bridge.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\User\Communication\legacy\legacy_bridge.c</FilePath>
             </File>
           </Files>
         </Group>
@@ -1612,46 +1662,6 @@
               <FilePath>..\User\Devices\hwt_imu.c</FilePath>
             </File>
             <File>
-              <FileName>imu_interface.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\User\Devices\imu_interface.c</FilePath>
-            </File>
-            <File>
-              <FileName>BMI088driver.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\User\Devices\BMI088driver.c</FilePath>
-            </File>
-            <File>
-              <FileName>BMI088Middleware.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\User\Devices\BMI088Middleware.c</FilePath>
-            </File>
-            <File>
-              <FileName>bmi088_imu.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\User\Devices\bmi088_imu.c</FilePath>
-            </File>
-            <File>
-              <FileName>BMI088driver.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\User\Devices\BMI088driver.h</FilePath>
-            </File>
-            <File>
-              <FileName>BMI088Middleware.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\User\Devices\BMI088Middleware.h</FilePath>
-            </File>
-            <File>
-              <FileName>BMI088reg.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\User\Devices\BMI088reg.h</FilePath>
-            </File>
-            <File>
-              <FileName>bmi088_imu.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\User\Devices\bmi088_imu.h</FilePath>
-            </File>
-            <File>
               <FileName>w25q64.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\User\Devices\w25q64.c</FilePath>
@@ -1710,101 +1720,6 @@
               <FileName>user_lib.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\User\Algorithm\user_lib.h</FilePath>
-            </File>
-            <File>
-              <FileName>chassis_identification.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\User\Algorithm\chassis_identification.c</FilePath>
-            </File>
-            <File>
-              <FileName>chassis_identification.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\User\Algorithm\chassis_identification.h</FilePath>
-            </File>
-            <File>
-              <FileName>rls_shadow.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\User\Algorithm\rls_shadow.c</FilePath>
-            </File>
-            <File>
-              <FileName>rls_shadow.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\User\Algorithm\rls_shadow.h</FilePath>
-            </File>
-            <File>
-              <FileName>motor_identification.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\User\Algorithm\motor_identification.c</FilePath>
-            </File>
-            <File>
-              <FileName>motor_identification.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\User\Algorithm\motor_identification.h</FilePath>
-            </File>
-            <File>
-              <FileName>kalman_filter.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\User\Algorithm\kalman_filter.c</FilePath>
-            </File>
-            <File>
-              <FileName>kalman_filter.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\User\Algorithm\kalman_filter.h</FilePath>
-            </File>
-            <File>
-              <FileName>QuaternionEKF.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\User\Algorithm\QuaternionEKF.c</FilePath>
-            </File>
-            <File>
-              <FileName>QuaternionEKF.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\User\Algorithm\QuaternionEKF.h</FilePath>
-            </File>
-            <File>
-              <FileName>arm_math.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\User\Algorithm\cmsis_dsp\Include\arm_math.h</FilePath>
-            </File>
-            <File>
-              <FileName>arm_common_tables.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\User\Algorithm\cmsis_dsp\Include\arm_common_tables.h</FilePath>
-            </File>
-            <File>
-              <FileName>arm_const_structs.h</FileName>
-              <FileType>5</FileType>
-              <FilePath>..\User\Algorithm\cmsis_dsp\Include\arm_const_structs.h</FilePath>
-            </File>
-            <File>
-              <FileName>arm_mat_init_f32.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\User\Algorithm\cmsis_dsp\Source\MatrixFunctions\arm_mat_init_f32.c</FilePath>
-            </File>
-            <File>
-              <FileName>arm_mat_add_f32.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\User\Algorithm\cmsis_dsp\Source\MatrixFunctions\arm_mat_add_f32.c</FilePath>
-            </File>
-            <File>
-              <FileName>arm_mat_sub_f32.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\User\Algorithm\cmsis_dsp\Source\MatrixFunctions\arm_mat_sub_f32.c</FilePath>
-            </File>
-            <File>
-              <FileName>arm_mat_mult_f32.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\User\Algorithm\cmsis_dsp\Source\MatrixFunctions\arm_mat_mult_f32.c</FilePath>
-            </File>
-            <File>
-              <FileName>arm_mat_trans_f32.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\User\Algorithm\cmsis_dsp\Source\MatrixFunctions\arm_mat_trans_f32.c</FilePath>
-            </File>
-            <File>
-              <FileName>arm_mat_inverse_f32.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\User\Algorithm\cmsis_dsp\Source\MatrixFunctions\arm_mat_inverse_f32.c</FilePath>
             </File>
             <File>
               <FileName>target_curve.c</FileName>

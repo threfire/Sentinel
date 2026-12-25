@@ -7,11 +7,13 @@
 
 #include "gimbal_task.h"
 #include "gimbal_behaviour.h"
-#include "imu_interface.h"
+#include "mode_manager.h"
+#include "hwt_imu.h"
 #include "bsp_fdcan.h"
 #include "detect_task.h"
 #include "user_lib.h"
 #include <math.h>
+#include <string.h>
 #include "shoot_task.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -55,10 +57,12 @@ static void gimbal_task(void *pvParameters)
     vTaskDelay(GIMBAL_TASK_INIT_TIME);
     gimbal_init(&gimbal_control);
     shoot_init();
+    vehicle_mode_init();
     last_wake_time = xTaskGetTickCount();
 
     while (1)
     {
+        vehicle_mode_update();
         gimbal_set_mode(&gimbal_control);
         gimbal_mode_change_control_transit(&gimbal_control);
         gimbal_feedback_update(&gimbal_control);
@@ -304,6 +308,23 @@ static float gimbal_motor_unwrap(gimbal_motor_t *motor, float wrapped_angle)
     {
         delta += 2.0f * GIMBAL_PI;
     }
+
+    /* 离群剔除：单周期 |Δ| > GIMBAL_UNWRAP_MAX_DELTA（0.5 rad/ms ≈ 500 rad/s）不可能是
+     * 真实运动，丢弃并计数；连续多次才重新对齐。否则一次坏帧/重新上电归零就把累计角
+     * 永久偏移 2π，带歪 Omni_chassis 的底盘航向 → 航向环把整车转飞。 */
+    if (fabsf(delta) > GIMBAL_UNWRAP_MAX_DELTA)
+    {
+        if (motor->relative_angle_unwrap_reject < 5u)
+        {
+            motor->relative_angle_unwrap_reject++;
+            return motor->relative_angle_unwrapped;
+        }
+        motor->relative_angle_unwrap_reject = 0u;
+        motor->relative_angle_feedback_last = wrapped_angle;
+        motor->relative_angle_unwrapped = wrapped_angle;
+        return motor->relative_angle_unwrapped;
+    }
+    motor->relative_angle_unwrap_reject = 0u;
 
     motor->relative_angle_unwrapped += delta;
     motor->relative_angle_feedback_last = wrapped_angle;
@@ -605,10 +626,10 @@ void gimbal_motor_feedback_update(gimbal_motor_t *motor, const gimbal_control_t 
     {
         return;
     }
-    const imu_data_t *imu = imu_get_data();
-    const float *gyro = imu_get_gyro_point();
+    const hwt_imu_info_t *imu = hwt906_get_info();
+    const float *gyro = hwt906_get_gimbal_gyro_point();
     const float dt = (float)GIMBAL_CONTROL_TIME * 0.001f;
-    const uint8_t angle_ready = (uint8_t)(control->gimbal_INT_angle_point != NULL && imu->ready != 0U);
+    const uint8_t angle_ready = (uint8_t)(control->gimbal_INT_angle_point != NULL && imu != NULL && imu->angle.yaw_init_flag != 0U);
     const MITMeasure_t *measure;
     float speed;
     float last_gyro = motor->gyro;
@@ -650,7 +671,7 @@ void gimbal_motor_feedback_update(gimbal_motor_t *motor, const gimbal_control_t 
     }
     if (angle_ready && motor->axis == GIMBAL_AXIS_YAW)
     {
-        motor->absolute_angle = imu->yaw_total_rad;
+        motor->absolute_angle = imu->angle.yaw_total_rad;
         if (motor->feedback_ready && (motor->angle_offset_init || measure->fdb.last_fdb_time != 0U))
         {
             motor->angle_offset = GIMBAL_YAW_FOWARD_ANGLE_RAD;
@@ -707,7 +728,7 @@ void gimbal_motor_feedback_update(gimbal_motor_t *motor, const gimbal_control_t 
     }
     if (control->gimbal_INT_gyro_point != NULL)
     {
-        motor->gyro = motor->axis == GIMBAL_AXIS_YAW ? control->gimbal_INT_gyro_point[INS_GYRO_Z_ADDRESS_OFFSET] : PITCH_FEEDBACK_SIGN * gyro[1];
+        motor->gyro = motor->axis == GIMBAL_AXIS_YAW ? control->gimbal_INT_gyro_point[INS_GYRO_Z_ADDRESS_OFFSET] : PITCH_FEEDBACK_SIGN * gyro[HWT_AXIS_PITCH];
         motor->gyro_last = motor->gyro_update_init ? last_gyro : motor->gyro;
         motor->gyro_accel = motor->gyro_update_init ? (motor->gyro - last_gyro) / dt : 0.0f;
         motor->gyro_update_init = 1U;
