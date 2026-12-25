@@ -123,7 +123,7 @@ static void bridge_on_frame(const legacy_frame_t *frame, void *user)
         /* 上位机专用模式：未知编号一律按 STOP 处理（安全优先） */
         /* 模式表与遥控共用：0 STOP / 1 FOLLOW / 2 SPIN / 3 HOLD 驻守 / 4 CRUISE 巡航；未知一律 STOP */
         s_ctrl.mode = ((cmd.chassis_mode >= LEGACY_HOST_MODE_STOP) &&
-                       (cmd.chassis_mode <= LEGACY_HOST_MODE_TUNNEL_EXIT)) ?
+                       (cmd.chassis_mode <= LEGACY_HOST_MODE_MAX)) ?
                       (uint8_t)cmd.chassis_mode : (uint8_t)LEGACY_HOST_MODE_STOP;
 
         s_ctrl.vx_mps = (float)cmd.vx_mm_s * 0.001f;

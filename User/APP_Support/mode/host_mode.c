@@ -9,6 +9,8 @@
   *               4 CRUISE 云台大 yaw 主机注入 + 底盘只平移（锁航向）
   *               5 TUNNEL 过洞：roll 下放并保持、大 yaw 锁安全角、底盘平移 + 航向保持
   *               6 TUNNEL_ALIGN 洞对准：roll 下放并保持、底盘平移 + 主机角速度旋转对准
+  *               8 NAV_AIM 导航+自瞄（无小陀螺）：云台 AUTO_SENTINEL + 底盘平移锁航向
+  *               9 NAV_AIM_SPIN 导航+自瞄（有小陀螺）：云台 AUTO_SENTINEL + 底盘小陀螺
   */
 #include "host_mode.h"
 
@@ -53,7 +55,7 @@ void host_mode_apply(const host_ctrl_t *host, vehicle_cmd_t *out)
     }
 
     mode = host->mode;
-    if ((mode > LEGACY_HOST_MODE_TUNNEL_EXIT) && (mode != LEGACY_HOST_MODE_STOP))
+    if ((mode > LEGACY_HOST_MODE_MAX) && (mode != LEGACY_HOST_MODE_STOP))
     {
         mode = LEGACY_HOST_MODE_STOP;
     }
@@ -161,6 +163,34 @@ void host_mode_apply(const host_ctrl_t *host, vehicle_cmd_t *out)
         out->chassis_yaw_rate_rps = (motion_enable != 0u) ? host->yaw_rate_rps : 0.0f;
         out->chassis_vx_mps = 0.0f;
         out->chassis_vy_mps = 0.0f;
+        break;
+
+    case LEGACY_HOST_MODE_NAV_AIM:
+        /* 导航 + 自瞄（无小陀螺）：云台由行为层执行 AUTO_SENTINEL（自瞄/扫描），
+         * 底盘只平移 + 航向保持，不主动给大 yaw 角速度。 */
+        out->gimbal_cmd = GIMBAL_CMD_SCAN;
+        out->gimbal_authority = GIMBAL_AUTHORITY_ACTIVE;
+        out->gimbal_requires_lifted = 1u;
+        out->gimbal_yaw_rate_rps = 0.0f;
+        out->chassis_cmd = CHASSIS_CMD_TRANSLATE_YAW_HOLD;
+        out->chassis_requires_lifted = 1u;
+        out->yaw_hold_passive = 1u;
+        out->nav_ff_boost = 1u;
+        out->chassis_vx_mps = (motion_enable != 0u) ? host->vx_mps : 0.0f;
+        out->chassis_vy_mps = (motion_enable != 0u) ? host->vy_mps : 0.0f;
+        break;
+
+    case LEGACY_HOST_MODE_NAV_AIM_SPIN:
+        /* 导航 + 自瞄（有小陀螺）：底盘小陀螺 + 导航前馈，云台 AUTO_SENTINEL。 */
+        out->gimbal_cmd = GIMBAL_CMD_SCAN;
+        out->gimbal_authority = GIMBAL_AUTHORITY_ACTIVE;
+        out->gimbal_requires_lifted = 1u;
+        out->gimbal_yaw_rate_rps = 0.0f;
+        out->chassis_cmd = CHASSIS_CMD_SPIN;
+        out->chassis_requires_lifted = 1u;
+        out->nav_ff_boost = 1u;
+        out->chassis_vx_mps = (motion_enable != 0u) ? host->vx_mps : 0.0f;
+        out->chassis_vy_mps = (motion_enable != 0u) ? host->vy_mps : 0.0f;
         break;
 
     case LEGACY_HOST_MODE_STOP:

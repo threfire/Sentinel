@@ -95,6 +95,9 @@ extern "C" {
 #define LEGACY_HOST_MODE_TUNNEL           5   /* 过洞：roll 下放保持，底盘平移 + 航向保持 */
 #define LEGACY_HOST_MODE_TUNNEL_ALIGN     6   /* 洞对准：roll 下放保持，底盘平移 + 主机角速度旋转对准 */
 #define LEGACY_HOST_MODE_TUNNEL_EXIT      7   /* 出洞过渡：主动锁 yaw、禁止平移，允许抬 roll */
+#define LEGACY_HOST_MODE_NAV_AIM          8   /* 导航+自瞄（无小陀螺）：底盘平移 + 云台自瞄/扫描 */
+#define LEGACY_HOST_MODE_NAV_AIM_SPIN     9   /* 导航+自瞄（有小陀螺）：底盘平移+小陀螺 + 云台自瞄/扫描 */
+#define LEGACY_HOST_MODE_MAX              LEGACY_HOST_MODE_NAV_AIM_SPIN
 
 /* 协议版本（与 ROS 侧 PROTOCOL_VERSION 一致） */
 #define LEGACY_PROTOCOL_VERSION           1u
