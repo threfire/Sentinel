@@ -34,7 +34,7 @@
 #include "bsp_tim24.h"
 #include "gimbal_task.h"
 #include "hwt_imu.h"
-#include "auto_aim.h"
+#include "gimbal_behaviour.h"
 #include "detect_task.h"
 #include "remote_control.h"
 #include "../../legacy/legacy_bridge.h"
@@ -172,7 +172,7 @@ static RC_ctrl_t *comm_get_rc_ptr(void)
 
 static uint8_t comm_autoaim_enabled(void)
 {
-    return (aim.auto_aim_flag == AIM_ON) ? 1u : 0u;
+    return gimbal_auto_aim_mode_active() ? 1u : 0u;
 }
 
 static void comm_clear_rc_injection(void)

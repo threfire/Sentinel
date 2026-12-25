@@ -4,7 +4,6 @@
   * @note       接收视觉 yaw/pitch 偏差并提供给云台控制读取。
   */
 #include "auto_aim.h"
-#include "gimbal_behaviour.h"
 
 #include "FreeRTOS.h"
 #include "cmsis_os.h"
@@ -14,34 +13,13 @@
 
 #include <stdbool.h>
 #include <stddef.h>
-#include <math.h>
 
 auto_aim_t aim;
 
 static auto_aim_error_t s_auto_aim_error = {0};
 
-static float auto_aim_calc_pitch_compensation_rad(float horizontal_distance_m);
 static void auto_aim_init(auto_aim_t *aim_obj);
 static void auto_aim_set(auto_aim_t *aim_obj);
-
-static float auto_aim_calc_pitch_compensation_rad(float horizontal_distance_m)
-{
-    const float drop_ratio =
-        (AUTO_AIM_BALLISTIC_DROP_K_MM_PER_M2 * horizontal_distance_m) /
-        AUTO_AIM_MM_PER_M;
-    const float discriminant = 1.0f - 4.0f * drop_ratio * drop_ratio;
-    float tan_comp;
-
-    if (horizontal_distance_m <= 0.0f || drop_ratio <= 0.0f ||
-        discriminant <= 0.0f)
-    {
-        return 0.0f;
-    }
-
-    tan_comp = (1.0f - sqrtf(discriminant)) / (2.0f * drop_ratio);
-
-    return -atanf(tan_comp);
-}
 
 static void auto_aim_clear_error(void)
 {
@@ -82,21 +60,36 @@ float auto_aim_get_pitch_err_rad(void)
 }
 
 /**
-  * @brief          获取自瞄可用状态
-  * @retval         1: 自瞄开启且在线，0: 自瞄不可用
+  * @brief          视觉数据在线状态（只看数据，不判断模式/行为）
+  * @retval         1: 在线，0: 超时或未收到
   */
-uint8_t auto_aim_is_active(void)
+uint8_t auto_aim_is_online(void)
 {
-    uint8_t active;
+    uint8_t online;
 
     taskENTER_CRITICAL();
-    active = (uint8_t)((gimbal_behaviour == GIMBAL_AUTO_SENTINEL) &&
-                       (aim.online != 0U) &&
-                       ((aim.status & AUTO_AIM_STATUS_TARGET_VALID) != 0U) &&
+    online = (uint8_t)((aim.online != 0U) &&
                        (HAL_GetTick() - aim.last_fdb <= AUTO_AIM_TIMEOUT));
     taskEXIT_CRITICAL();
 
-    return active;
+    return online;
+}
+
+/**
+  * @brief          视觉是否在线且带有效目标
+  * @retval         1: 有效目标，0: 无数据/超时/无有效目标
+  */
+uint8_t auto_aim_has_target(void)
+{
+    uint8_t has_target;
+
+    taskENTER_CRITICAL();
+    has_target = (uint8_t)((aim.online != 0U) &&
+                           ((aim.status & AUTO_AIM_STATUS_TARGET_VALID) != 0U) &&
+                           (HAL_GetTick() - aim.last_fdb <= AUTO_AIM_TIMEOUT));
+    taskEXIT_CRITICAL();
+
+    return has_target;
 }
 
 /**
@@ -168,15 +161,13 @@ static void auto_aim_init(auto_aim_t *aim_obj)
     }
 
     aim_obj->online = 0U;
-    aim_obj->auto_aim_flag = AIM_OFF;
     aim_obj->last_fdb = 0U;
     aim_obj->delta_yaw_udeg = 0;
     aim_obj->delta_pitch_udeg = 0;
     aim_obj->status = 0U;
     aim_obj->ts_us = 0ULL;
-    aim_obj->aim_rc = get_remote_control_point();
-	aim_obj->yaw_offset = -0.00f;
-	aim_obj->pitch_offset = -0.0f;
+    aim_obj->yaw_offset = AUTO_AIM_YAW_OFFSET_RAD;
+    aim_obj->pitch_offset = AUTO_AIM_PITCH_OFFSET_RAD;
     auto_aim_clear_error();
 }
 
@@ -188,8 +179,6 @@ static void auto_aim_set(auto_aim_t *aim_obj)
     }
 
     taskENTER_CRITICAL();
-    aim_obj->auto_aim_flag =
-        (gimbal_behaviour == GIMBAL_AUTO_SENTINEL) ? AIM_ON : AIM_OFF;
     if (HAL_GetTick() - aim_obj->last_fdb > AUTO_AIM_TIMEOUT)
     {
         aim_obj->online = 0U;

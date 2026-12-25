@@ -52,6 +52,10 @@ bool gimbal_cmd_to_chassis_stop(void);
   */
 bool gimbal_cmd_to_shoot_stop(void);
 
+/** @brief 当前云台行为是否处于自瞄允许的模式（只看行为，不看视觉数据）。 */
+bool gimbal_auto_aim_mode_active(void);
+/** @brief 当前模式允许自瞄且视觉有有效目标。 */
+bool gimbal_auto_aim_target_active(void);
 bool gimbal_roll_is_lifted(void);
 bool gimbal_roll_target_is_lifted(void);
 bool gimbal_roll_motion_is_active(void);

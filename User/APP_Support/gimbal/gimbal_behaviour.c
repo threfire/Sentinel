@@ -15,6 +15,16 @@
 #include <math.h>
 
 volatile gimbal_behaviour_e gimbal_behaviour = GIMBAL_ZERO_FORCE;
+
+bool gimbal_auto_aim_mode_active(void)
+{
+    return gimbal_behaviour == GIMBAL_AUTO_SENTINEL;
+}
+
+bool gimbal_auto_aim_target_active(void)
+{
+    return gimbal_auto_aim_mode_active() && (auto_aim_has_target() != 0U);
+}
 #define gimbal_roll_lifted           (gimbal_control.behaviour_state.roll_lifted)
 #define gimbal_roll_target_lifted    (gimbal_control.behaviour_state.roll_target_lifted)
 #define gimbal_roll_motion_active    (gimbal_control.behaviour_state.roll_motion_active)
@@ -735,7 +745,7 @@ void gimbal_target_transit(gimbal_control_t *control)
     gimbal_motor_t *yaw_motor = &control->gimbal_yaw_motor;
     gimbal_motor_t *pitch_motor = &control->gimbal_pitch_motor;
     gimbal_target_state_t *target = &control->target;
-    const uint8_t auto_enable = (uint8_t)(gimbal_behaviour == GIMBAL_AUTO_SENTINEL && auto_aim_is_active());
+    const uint8_t auto_enable = (uint8_t)gimbal_auto_aim_target_active();
 
     if ((gimbal_behaviour != GIMBAL_RELATIVE_ANGLE) || (gimbal_roll_is_lifted() == 0u))
     {
@@ -815,7 +825,7 @@ void gimbal_motor_raw_target(gimbal_motor_t *motor, float add)
   */
 void gimbal_relative_angle_limit(gimbal_motor_t *motor, float add)
 {
-    const uint8_t auto_enable = (uint8_t)(gimbal_behaviour == GIMBAL_AUTO_SENTINEL && auto_aim_is_active());
+    const uint8_t auto_enable = (uint8_t)gimbal_auto_aim_target_active();
     const uint8_t rc_enable = (uint8_t)(!auto_enable || add != 0.0f);
     float rc_relative_angle_set;
     float desired_relative_angle;
@@ -884,7 +894,7 @@ void gimbal_scan_target_update(gimbal_control_t *control)
     }
     gimbal_target_state_t *target = &control->target;
     gimbal_motor_t *small = &control->small_yaw.motor;
-    const uint8_t auto_enable = (uint8_t)(gimbal_behaviour == GIMBAL_AUTO_SENTINEL && auto_aim_is_active());
+    const uint8_t auto_enable = (uint8_t)gimbal_auto_aim_target_active();
     const uint8_t scan_allowed = (uint8_t)(!gimbal_roll_safe_yaw_request_is_active() && !gimbal_roll_motion_is_active() && gimbal_feedback_ready(GIMBAL_AXIS_PITCH));
     const uint8_t scan_enable = (uint8_t)(scan_allowed && (gimbal_behaviour == GIMBAL_DEBUG || (gimbal_behaviour == GIMBAL_AUTO_SENTINEL && !auto_enable)));
     const uint32_t now_ms = HAL_GetTick();

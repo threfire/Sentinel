@@ -115,8 +115,8 @@ static void light_render_auto(void)
 /* 更新灯光任务内部的在线状态缓存，渲染层只读取这个缓存。 */
 static void light_update_online_status(void)
 {
-    const uint8_t auto_aim_online = *((volatile uint8_t *)&aim.online);
-    const uint8_t auto_aim_flag = *((volatile uint8_t *)&aim.auto_aim_flag);
+    const uint8_t auto_aim_online = auto_aim_is_online();
+    const uint8_t auto_aim_active = gimbal_auto_aim_target_active() ? 1U : 0U;
 
     light_control.online.dbus_online =
         (toe_is_error(DBUS_TOE) == 0U);
@@ -133,7 +133,7 @@ static void light_update_online_status(void)
     light_control.online.auto_aim_online =
         (auto_aim_online != 0U);
     light_control.online.auto_aim_active =
-        ((auto_aim_online != 0U) && (auto_aim_flag == AIM_ON));
+        (auto_aim_active != 0U);
 }
 
 
